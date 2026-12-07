@@ -97,19 +97,15 @@ describe('EnrichDepthUseCase', () => {
     expect(disabledResult[0]?.depth).toBeUndefined();
     expect(getOrderBook).not.toHaveBeenCalled();
 
-    const topNUseCase = new EnrichDepthUseCase(
-      { getOrderBook },
-      new VwapDepthCalculatorService(),
-      {
-        enabled: true,
-        bandsUsd: [1000],
-        topN: 1,
-        timeoutMs: 1500,
-        cacheTtlMs: 20_000,
-        nowMs: () => 1_700_000_000_000,
-        exchangeLimits: { okx: 100, gateio: 100 },
-      },
-    );
+    const topNUseCase = new EnrichDepthUseCase({ getOrderBook }, new VwapDepthCalculatorService(), {
+      enabled: true,
+      bandsUsd: [1000],
+      topN: 1,
+      timeoutMs: 1500,
+      cacheTtlMs: 20_000,
+      nowMs: () => 1_700_000_000_000,
+      exchangeLimits: { okx: 100, gateio: 100 },
+    });
 
     const opps = [makeOpp('1', 'ENS-USDT', 2), makeOpp('2', 'BTC-USDT', 5)];
     const enriched = await topNUseCase.enrichTopN(opps);
