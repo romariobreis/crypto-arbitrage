@@ -7,8 +7,12 @@ export default defineConfig({
     fileParallelism: false,
     coverage: {
       provider: 'v8',
-      include: ['src/modules/identity/**/*.ts'],
-      exclude: ['src/**/*.spec.ts', 'src/modules/identity/tests/**'],
+      include: ['src/modules/identity/**/*.ts', 'src/modules/arbitrage/**/*.ts'],
+      exclude: [
+        'src/**/*.spec.ts',
+        'src/modules/identity/tests/**',
+        'src/modules/arbitrage/tests/**',
+      ],
       thresholds: {
         lines: 85,
         functions: 85,

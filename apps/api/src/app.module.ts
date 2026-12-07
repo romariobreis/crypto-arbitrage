@@ -4,6 +4,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { DatabaseModule } from './common/database/database.module.js';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
 import { RedisModule } from './common/redis/redis.module.js';
+import { ArbitrageModule } from './modules/arbitrage/infra/arbitrage.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { IdentityModule } from './modules/identity/infra/identity.module.js';
 
@@ -19,6 +20,7 @@ import { IdentityModule } from './modules/identity/infra/identity.module.js';
     RedisModule,
     HealthModule,
     IdentityModule,
+    ArbitrageModule,
   ],
   providers: [
     {
