@@ -85,3 +85,24 @@ model ExchangeCoinMetadata {
   @@unique([exchange, coin])
   @@map("exchange_coin_metadata")
 }
+
+model OpportunitySnapshot {
+  id               String   @id @default(uuid())
+  pair             String
+  buyExchange      String   @map("buy_exchange")
+  sellExchange     String   @map("sell_exchange")
+  buyAsk           Float    @map("buy_ask")
+  sellBid          Float    @map("sell_bid")
+  grossSpreadPct   Float    @map("gross_spread_pct")
+  netSpreadPct     Float    @map("net_spread_pct")
+  netProfit1kUsd   Float    @map("net_profit_1k_usd")
+  executable       Boolean
+  infeasibleReason String?  @map("infeasible_reason")
+  commonNetworks   Json     @map("common_networks")
+  volumeBuy24h     Float?   @map("volume_buy_24h")
+  volumeSell24h    Float?   @map("volume_sell_24h")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([pair, buyExchange, sellExchange, createdAt])
+  @@map("opportunity_snapshots")
+}

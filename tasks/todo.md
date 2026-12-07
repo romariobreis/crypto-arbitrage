@@ -291,13 +291,13 @@ Plan: [plan.md](./plan.md)
 ### Task 15: Implement pure Spot × Spot spread, network intersection & net profit calculators (TDD, ≥90% coverage)
 **Description:** Using TDD, implement `RouteEvaluatorService` (staleness >30s discard, >50% outlier guard, 90 directed routes) and `ArbitrageCalculatorService` (gross spread, active network intersection choosing cheapest withdrawal fee, `infeasibleReason` classification, net profit for `$1000` reference notional).
 **Acceptance criteria:**
-- [ ] Gross spread, taker buy/sell fees, withdrawal fee USD, and net profit match exact formulas in `SPEC-arbitrage-engine.md`.
-- [ ] Routes without an active common network set `executable: false` with `NO_COMMON_NETWORK` | `WITHDRAW_SUSPENDED` | `DEPOSIT_SUSPENDED`.
-- [ ] Unit test coverage ≥ 90%.
+- [x] Gross spread, taker buy/sell fees, withdrawal fee USD, and net profit match exact formulas in `SPEC-arbitrage-engine.md`.
+- [x] Routes without an active common network set `executable: false` with `NO_COMMON_NETWORK` | `WITHDRAW_SUSPENDED` | `DEPOSIT_SUSPENDED`.
+- [x] Unit test coverage ≥ 90%.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/arbitrage-engine test -- calculator`
-- [ ] Build succeeds: `pnpm --filter @arb/arbitrage-engine build typecheck`
-- [ ] Manual check: Verify outlier >50% and stale >30s ticks are excluded.
+- [x] Tests pass: `pnpm --filter @arb/arbitrage-engine test -- calculator`
+- [x] Build succeeds: `pnpm --filter @arb/arbitrage-engine build typecheck`
+- [x] Manual check: Verify outlier >50% and stale >30s ticks are excluded.
 **Dependencies:** Task 12, Task 14
 **Files likely touched:**
 - `apps/arbitrage-engine/src/domain/arbitrage-calculator.service.ts`
@@ -308,12 +308,12 @@ Plan: [plan.md](./plan.md)
 ### Task 16: Implement VWAP depth calculator (`$1k/$5k/$10k`, `bookExhausted`) & cached CCXT order book adapter (4m cache + singleflight)
 **Description:** Implement `VwapDepthCalculatorService` (consuming asks on buy and bids on sell across `DEPTH_BANDS_USD`, distinguishing `insufficientLiquidity` from `bookExhaustedBuy`/`bookExhaustedSell`), `CcxtOrderBookAdapter` (4m Redis cache + direct REST fallback), and `EnrichDepthUseCase` (20s depth cache + singleflight + `DEPTH_TOP_N=5` + 1500ms timeout).
 **Acceptance criteria:**
-- [ ] VWAP calculation accurately handles full fill, partial fill (`insufficientLiquidity: true`), and exchange level truncation (`bookExhausted: true`).
-- [ ] Concurrent depth requests for the same `(exchange, pair)` collapse via singleflight and never fail the opportunity pipeline.
+- [x] VWAP calculation accurately handles full fill, partial fill (`insufficientLiquidity: true`), and exchange level truncation (`bookExhausted: true`).
+- [x] Concurrent depth requests for the same `(exchange, pair)` collapse via singleflight and never fail the opportunity pipeline.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/arbitrage-engine test -- vwap`
-- [ ] Build succeeds: `pnpm --filter @arb/arbitrage-engine build typecheck`
-- [ ] Manual check: Verify `DEPTH_ENABLED=false` kill switch omits `depth` cleanly.
+- [x] Tests pass: `pnpm --filter @arb/arbitrage-engine test -- vwap`
+- [x] Build succeeds: `pnpm --filter @arb/arbitrage-engine build typecheck`
+- [x] Manual check: Verify `DEPTH_ENABLED=false` kill switch omits `depth` cleanly.
 **Dependencies:** Task 15
 **Files likely touched:**
 - `apps/arbitrage-engine/src/domain/vwap-depth-calculator.service.ts`
@@ -325,12 +325,12 @@ Plan: [plan.md](./plan.md)
 ### Task 17: Wire `apps/arbitrage-engine` Redis subscriber (150–200ms debounce), publisher & optional `OpportunitySnapshot` persistence
 **Description:** Wire `RedisTickSubscriberAdapter` (150–200ms per-pair debounce), `EvaluatePairOpportunitiesUseCase`, `RedisOpportunityPublisherAdapter` (`arb:cache:opportunities` + `arb:opportunities` Pub/Sub), and optional 60s `OpportunitySnapshot` persistence in Prisma when `ENABLE_SNAPSHOT_PERSISTENCE=true`.
 **Acceptance criteria:**
-- [ ] Tick bursts on the same pair coalesce within 150–200ms and publish updated opportunities to Redis.
-- [ ] `apps/arbitrage-engine` runs end-to-end against `INGESTION_MODE=mock` and local Redis.
+- [x] Tick bursts on the same pair coalesce within 150–200ms and publish updated opportunities to Redis.
+- [x] `apps/arbitrage-engine` runs end-to-end against `INGESTION_MODE=mock` and local Redis.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/arbitrage-engine test -- --coverage`
-- [ ] Build succeeds: `pnpm --filter @arb/arbitrage-engine build typecheck lint`
-- [ ] Manual check: Coverage in `domain/` and `application/` ≥ 90%.
+- [x] Tests pass: `pnpm --filter @arb/arbitrage-engine test -- --coverage`
+- [x] Build succeeds: `pnpm --filter @arb/arbitrage-engine build typecheck lint`
+- [x] Manual check: Coverage in `domain/` and `application/` ≥ 90%.
 **Dependencies:** Task 16
 **Files likely touched:**
 - `packages/database/prisma/schema.prisma`
@@ -341,8 +341,8 @@ Plan: [plan.md](./plan.md)
 **Estimated scope:** Medium (3-5 files)
 
 ### Checkpoint 5: After Tasks 15–17 (Arbitrage Engine)
-- [ ] Arbitrage engine domain/application coverage ≥ 90%
-- [ ] Mock ingestion → arbitrage engine → Redis `arb:opportunities` flow verified
+- [x] Arbitrage engine domain/application coverage ≥ 90%
+- [x] Mock ingestion → arbitrage engine → Redis `arb:opportunities` flow verified
 
 ---
 
