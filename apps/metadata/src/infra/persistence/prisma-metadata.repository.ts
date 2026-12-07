@@ -1,7 +1,4 @@
-import {
-  type ExchangeMetadataSnapshot,
-  NetworkMetadataSchema,
-} from '@arb/contracts';
+import { type ExchangeMetadataSnapshot, NetworkMetadataSchema } from '@arb/contracts';
 import { type PrismaClient } from '@arb/database';
 import { type ExchangeId } from '@arb/domain';
 import { type MetadataRepositoryPort } from '../../domain/ports/metadata-repository.port.js';

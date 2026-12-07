@@ -101,10 +101,8 @@ export class SyncExchangeMetadataUseCase {
   }
 
   async execute(): Promise<SyncExchangeMetadataSummary> {
-    const results = await mapWithConcurrency(
-      this.exchanges,
-      this.maxConcurrency,
-      (exchange) => this.syncSingleExchange(exchange),
+    const results = await mapWithConcurrency(this.exchanges, this.maxConcurrency, (exchange) =>
+      this.syncSingleExchange(exchange),
     );
 
     let liveCount = 0;

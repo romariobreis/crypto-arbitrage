@@ -32,7 +32,12 @@ export const CONSERVATIVE_COIN_TABLE: readonly FallbackCoinSpec[] = [
     networks: [
       { network: 'TRC20', withdrawFee: 1.0, minWithdraw: 10.0, confirmations: 20 },
       { network: 'BEP20', withdrawFee: 1.0, minWithdraw: 10.0, confirmations: 15 },
-      { network: 'ERC20', withdrawFee: DEFAULT_WITHDRAWAL_USD, minWithdraw: 10.0, confirmations: 12 },
+      {
+        network: 'ERC20',
+        withdrawFee: DEFAULT_WITHDRAWAL_USD,
+        minWithdraw: 10.0,
+        confirmations: 12,
+      },
       { network: 'SOL', withdrawFee: 1.0, minWithdraw: 10.0, confirmations: 32 },
       { network: 'POLYGON', withdrawFee: 1.0, minWithdraw: 10.0, confirmations: 64 },
       { network: 'ARBITRUM', withdrawFee: 1.0, minWithdraw: 10.0, confirmations: 12 },
@@ -41,7 +46,12 @@ export const CONSERVATIVE_COIN_TABLE: readonly FallbackCoinSpec[] = [
   {
     coin: 'USDC',
     networks: [
-      { network: 'ERC20', withdrawFee: DEFAULT_WITHDRAWAL_USD, minWithdraw: 10.0, confirmations: 12 },
+      {
+        network: 'ERC20',
+        withdrawFee: DEFAULT_WITHDRAWAL_USD,
+        minWithdraw: 10.0,
+        confirmations: 12,
+      },
       { network: 'SOL', withdrawFee: 1.0, minWithdraw: 10.0, confirmations: 32 },
       { network: 'BASE', withdrawFee: 1.0, minWithdraw: 10.0, confirmations: 12 },
       { network: 'ARBITRUM', withdrawFee: 1.0, minWithdraw: 10.0, confirmations: 12 },
@@ -100,8 +110,7 @@ export class ConservativeFallbackTable implements ConservativeFallbackProviderPo
         estimated: true,
         networks: snapshot.networks.map((net): NetworkMetadata => ({
           ...net,
-          withdrawFee:
-            net.withdrawFee > 0 ? net.withdrawFee : this.defaultWithdrawalUsd,
+          withdrawFee: net.withdrawFee > 0 ? net.withdrawFee : this.defaultWithdrawalUsd,
         })),
         updatedAtMs,
       }));
@@ -112,20 +121,21 @@ export class ConservativeFallbackTable implements ConservativeFallbackProviderPo
       coin: spec.coin,
       takerFeeRate: this.defaultTakerRate,
       estimated: true,
-      networks: spec.networks.map(
-        (net): NetworkMetadata => ({
-          network: net.network,
-          rawNetwork: net.network,
-          depositEnabled: true,
-          withdrawEnabled: true,
-          withdrawFee:
-            spec.coin === 'USDT' || spec.coin === 'USDC'
-              ? Math.max(net.withdrawFee, net.network === 'ERC20' ? this.defaultWithdrawalUsd : net.withdrawFee)
-              : net.withdrawFee,
-          minWithdraw: net.minWithdraw,
-          confirmations: net.confirmations,
-        }),
-      ),
+      networks: spec.networks.map((net): NetworkMetadata => ({
+        network: net.network,
+        rawNetwork: net.network,
+        depositEnabled: true,
+        withdrawEnabled: true,
+        withdrawFee:
+          spec.coin === 'USDT' || spec.coin === 'USDC'
+            ? Math.max(
+                net.withdrawFee,
+                net.network === 'ERC20' ? this.defaultWithdrawalUsd : net.withdrawFee,
+              )
+            : net.withdrawFee,
+        minWithdraw: net.minWithdraw,
+        confirmations: net.confirmations,
+      })),
       updatedAtMs,
     }));
   }

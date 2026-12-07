@@ -3,8 +3,7 @@ import { z } from 'zod';
 import { type Clock, type Logger } from '@arb/domain';
 import { type FxRateQuote, type FxRateSourcePort } from '../../domain/ports/fx-rate-source.port.js';
 
-export const AWESOME_API_USDT_BRL_URL =
-  'https://economia.awesomeapi.com.br/json/last/USDT-BRL';
+export const AWESOME_API_USDT_BRL_URL = 'https://economia.awesomeapi.com.br/json/last/USDT-BRL';
 export const BINANCE_USDT_BRL_TICKER_URL =
   'https://api.binance.com/api/v3/ticker/price?symbol=USDTBRL';
 

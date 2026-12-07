@@ -86,9 +86,9 @@ function defaultCcxtFactory(
   exchange: ExchangeId,
   credentials: ExchangeApiCredentials,
 ): CcxtExchangeClient {
-  const ExchangeClass = (ccxt as unknown as Record<string, new (cfg: Record<string, unknown>) => CcxtExchangeClient>)[
-    exchange
-  ];
+  const ExchangeClass = (
+    ccxt as unknown as Record<string, new (cfg: Record<string, unknown>) => CcxtExchangeClient>
+  )[exchange];
   if (!ExchangeClass) {
     throw new Error(`Unsupported CCXT exchange: ${exchange}`);
   }
@@ -127,7 +127,9 @@ function extractConfirmations(info: Record<string, unknown> | undefined): number
   return null;
 }
 
-function extractMedianTakerFee(fees: Record<string, CcxtTradingFeeEntry> | undefined): number | null {
+function extractMedianTakerFee(
+  fees: Record<string, CcxtTradingFeeEntry> | undefined,
+): number | null {
   if (!fees) {
     return null;
   }
@@ -234,7 +236,9 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
               : 0;
         const minWithdrawRaw = net.limits?.withdraw?.min ?? currency.limits?.withdraw?.min ?? 0;
         const minWithdraw =
-          typeof minWithdrawRaw === 'number' && Number.isFinite(minWithdrawRaw) && minWithdrawRaw >= 0
+          typeof minWithdrawRaw === 'number' &&
+          Number.isFinite(minWithdrawRaw) &&
+          minWithdrawRaw >= 0
             ? minWithdrawRaw
             : 0;
 

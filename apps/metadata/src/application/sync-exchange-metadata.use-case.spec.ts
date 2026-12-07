@@ -226,7 +226,9 @@ describe('SyncExchangeMetadataUseCase', () => {
     const { repository, cache } = createInMemoryStores();
     const fallback = new ConservativeFallbackTable();
 
-    await repository.upsertExchangeMetadata('gateio', [makeSnapshot('gateio', 'ETH', baseMs, false)]);
+    await repository.upsertExchangeMetadata('gateio', [
+      makeSnapshot('gateio', 'ETH', baseMs, false),
+    ]);
 
     setNow(baseMs + 10 * 60 * 1000);
     const source: ExchangeMetadataSourcePort = {

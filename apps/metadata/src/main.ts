@@ -32,11 +32,7 @@ const MetadataEnvSchema = z.object({
     .int()
     .positive()
     .default(DEFAULT_METADATA_SYNC_INTERVAL_MS),
-  FX_SYNC_INTERVAL_MS: z.coerce
-    .number()
-    .int()
-    .positive()
-    .default(DEFAULT_FX_SYNC_INTERVAL_MS),
+  FX_SYNC_INTERVAL_MS: z.coerce.number().int().positive().default(DEFAULT_FX_SYNC_INTERVAL_MS),
 });
 
 function createConsoleLogger(): Logger {
