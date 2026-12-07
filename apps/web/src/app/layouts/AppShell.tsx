@@ -1,7 +1,7 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, LogOut, Moon, Sun } from 'lucide-react';
+import { Activity, LogOut, Moon, Sun, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../features/auth/AuthContext.js';
 import { apiClient } from '../../shared/api/client.js';
@@ -19,8 +19,44 @@ export function AppShell({ children, breadcrumbTail }: AppShellProps) {
   const { user, logout, updatePreferences } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [healthOpen, setHealthOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  const { data: healthData } = useQuery({
+  useEffect(() => {
+    if (!healthOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setHealthOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+
+    const handleMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        dialogRef.current &&
+        !dialogRef.current.contains(target) &&
+        triggerRef.current &&
+        !triggerRef.current.contains(target)
+      ) {
+        setHealthOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handleMouseDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handleMouseDown);
+    };
+  }, [healthOpen]);
+
+  const {
+    data: healthData,
+    isLoading: healthLoading,
+    isError: healthError,
+  } = useQuery({
     queryKey: ['exchange-health'],
     queryFn: () => apiClient.getExchangesHealth(),
     refetchInterval: 15_000,
@@ -29,6 +65,20 @@ export function AppShell({ children, breadcrumbTail }: AppShellProps) {
 
   const exchanges = healthData?.exchanges ?? [];
   const degradedCount = exchanges.filter((e) => e.status !== 'healthy').length;
+
+  const healthIconColor = healthError
+    ? 'text-[var(--accent-rose)]'
+    : healthLoading || exchanges.length === 0
+      ? 'text-[var(--text-muted)]'
+      : degradedCount > 0
+        ? 'text-[var(--accent-amber)]'
+        : 'text-[var(--accent-emerald)]';
+
+  const healthSummary = healthError
+    ? '!/10'
+    : healthLoading || exchanges.length === 0
+      ? '—/10'
+      : `${exchanges.length - degradedCount}/${exchanges.length}`;
 
   const handleToggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -78,7 +128,7 @@ export function AppShell({ children, breadcrumbTail }: AppShellProps) {
               aria-label="Language"
               value={currentLocale}
               onChange={(e) => handleLocaleChange(e.target.value as SupportedLocale)}
-              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-indigo-500"
+              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:border-indigo-500"
             >
               <option value="pt-BR">{t('nav.languagePtBr')}</option>
               <option value="en">{t('nav.languageEn')}</option>
@@ -97,6 +147,7 @@ export function AppShell({ children, breadcrumbTail }: AppShellProps) {
 
             <div className="relative">
               <button
+                ref={triggerRef}
                 type="button"
                 data-testid="exchange-health-trigger"
                 onClick={() => setHealthOpen((prev) => !prev)}
@@ -104,36 +155,48 @@ export function AppShell({ children, breadcrumbTail }: AppShellProps) {
                 aria-label={t('nav.exchangesHealth')}
                 className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
-                <Activity
-                  className={`w-3.5 h-3.5 ${degradedCount > 0 ? 'text-amber-400' : 'text-emerald-400'}`}
-                />
-                <span className="hidden sm:inline">
-                  {exchanges.length > 0
-                    ? `${exchanges.length - degradedCount}/${exchanges.length}`
-                    : '10/10'}
-                </span>
+                <Activity className={`w-3.5 h-3.5 ${healthIconColor}`} />
+                <span className="hidden sm:inline">{healthSummary}</span>
               </button>
 
               {healthOpen && (
                 <div
+                  ref={dialogRef}
                   role="dialog"
                   aria-label={t('health.title')}
                   className="absolute right-0 mt-2 w-72 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-3 shadow-2xl z-40"
                 >
-                  <div className="text-xs font-semibold text-[var(--text-primary)] mb-2">
-                    {t('health.title')}
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      {t('health.title')}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHealthOpen(false);
+                        triggerRef.current?.focus();
+                      }}
+                      aria-label={t('health.close')}
+                      className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  {exchanges.length === 0 ? (
-                    <p className="text-xs text-[var(--text-muted)] py-2">{t('health.noData')}</p>
+                  {healthError ? (
+                    <p className="text-xs text-[var(--accent-rose)] py-2">{t('health.error')}</p>
+                  ) : healthLoading || exchanges.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)] py-2">
+                      {healthLoading ? t('health.loading') : t('health.noData')}
+                    </p>
                   ) : (
                     <ul className="space-y-1.5 max-h-72 overflow-y-auto">
                       {exchanges.map((ex) => {
                         const statusColor =
                           ex.status === 'healthy'
-                            ? 'bg-emerald-400'
+                            ? 'bg-[var(--accent-emerald)]'
                             : ex.status === 'degraded'
-                              ? 'bg-amber-400'
-                              : 'bg-rose-500';
+                              ? 'bg-[var(--accent-amber)]'
+                              : 'bg-[var(--accent-rose)]';
                         const sourceLabel =
                           ex.activeSource === 'ws_direct'
                             ? t('health.wsDirect')
@@ -175,7 +238,7 @@ export function AppShell({ children, breadcrumbTail }: AppShellProps) {
                   onClick={() => void logout()}
                   aria-label={t('nav.logout')}
                   title={t('nav.logout')}
-                  className="h-8 inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-rose-400 cursor-pointer"
+                  className="h-8 inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-rose)] cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{t('nav.logout')}</span>

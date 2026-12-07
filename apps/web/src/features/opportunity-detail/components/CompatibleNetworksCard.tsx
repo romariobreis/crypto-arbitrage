@@ -26,7 +26,7 @@ export function CompatibleNetworksCard({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
         <h2 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
-          <Zap className="w-3.5 h-3.5 text-amber-400" />
+          <Zap className="w-3.5 h-3.5 text-[var(--accent-amber)]" />
           {t('detail.networks.title')}
         </h2>
         <span className="text-xs text-[var(--text-muted)]">{t('detail.networks.subtitle')}</span>
@@ -34,7 +34,7 @@ export function CompatibleNetworksCard({
       <p className="text-xs text-[var(--text-muted)] mb-3">{t('detail.networks.description')}</p>
 
       {compatibleNetworks.length === 0 ? (
-        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-400">
+        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-[var(--accent-rose)]">
           <div className="font-semibold">{t('detail.networks.noneTitle')}</div>
           {infeasibleReason && (
             <div className="mt-0.5">

@@ -6,9 +6,7 @@ import { AppShell } from '../../app/layouts/AppShell.js';
 import { apiClient } from '../../shared/api/client.js';
 import {
   EXCHANGE_LABELS,
-  formatCompactUsd,
   formatPct,
-  formatPrice,
   formatTimeHms,
   formatUsd,
 } from '../../shared/utils/formatters.js';
@@ -66,7 +64,7 @@ export function OpportunityDetailPage() {
             <ArrowLeft className="w-3.5 h-3.5" />
             {t('detail.back')}
           </Link>
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-rose-400">
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-[var(--accent-rose)]">
             {t('detail.notFound')}
           </div>
         </div>
@@ -77,13 +75,7 @@ export function OpportunityDetailPage() {
   const [base, quote] = detail.pair.split('-');
   const buyLabel = EXCHANGE_LABELS[detail.buyExchange];
   const sellLabel = EXCHANGE_LABELS[detail.sellExchange];
-  const minLiq = Math.min(
-    detail.liquidityBuyUsd ?? detail.liquiditySellUsd ?? 0,
-    detail.liquiditySellUsd ?? detail.liquidityBuyUsd ?? 0,
-  );
-
-  const combinedBids = buyBook?.bids ?? sellBook?.bids ?? [];
-  const combinedAsks = buyBook?.asks ?? sellBook?.asks ?? [];
+  const isViable = detail.executable && detail.netSpreadPct > 0 && detail.netProfitUsd > 0;
 
   return (
     <AppShell breadcrumbTail={detail.pair}>
@@ -102,19 +94,29 @@ export function OpportunityDetailPage() {
         <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center font-bold text-sm text-indigo-300">
+              <div className="h-12 w-12 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center font-bold text-sm text-[var(--accent-indigo)]">
                 {base}
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-400">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-indigo)]">
                   {t('detail.opportunityLabel')}
                 </div>
-                <h1 className="text-2xl font-extrabold tracking-tight">
-                  {base}
-                  <span className="text-[var(--text-muted)] font-normal">/{quote}</span>
-                  <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-indigo-300">
+                <h1 className="text-2xl font-extrabold tracking-tight flex flex-wrap items-center gap-2">
+                  <span>
+                    {base}
+                    <span className="text-[var(--text-muted)] font-normal">/{quote}</span>
+                  </span>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-[var(--accent-indigo)]">
                     {t('nav.spotSpot')}
                   </span>
+                  {!detail.executable && (
+                    <span
+                      data-testid="infeasible-badge"
+                      className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-[var(--accent-rose)] border border-rose-500/30"
+                    >
+                      {t('detail.infeasibleBadge')}
+                    </span>
+                  )}
                 </h1>
                 <p className="text-xs text-[var(--text-secondary)] mt-1">
                   {t('detail.buyAt')}{' '}
@@ -126,86 +128,37 @@ export function OpportunityDetailPage() {
             </div>
 
             <div className="text-right">
-              <div className="inline-block rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5">
-                <div className="text-[10px] font-bold uppercase text-emerald-400">
+              <div
+                data-testid="hero-net-spread-card"
+                className={`inline-block rounded-xl border px-4 py-2.5 ${
+                  isViable
+                    ? 'border-emerald-500/40 bg-emerald-500/10'
+                    : 'border-rose-500/40 bg-rose-500/10'
+                }`}
+              >
+                <div
+                  className={`text-[10px] font-bold uppercase ${
+                    isViable ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-rose)]'
+                  }`}
+                >
                   {t('detail.netSpread')}
                 </div>
-                <div className="text-2xl font-extrabold font-mono text-emerald-400">
+                <div
+                  className={`text-2xl font-extrabold font-mono tabular-nums ${
+                    isViable ? 'text-[var(--accent-emerald)]' : 'text-[var(--accent-rose)]'
+                  }`}
+                >
                   {formatPct(detail.netSpreadPct)}
                 </div>
-                <div className="text-[11px] text-emerald-300/80">
+                <div className="text-[11px] text-[var(--text-secondary)] font-mono tabular-nums">
                   {t('detail.per1k', {
                     profit: formatUsd(detail.netProfitUsd, true),
                     gross: formatPct(detail.grossSpreadPct),
                   })}
                 </div>
               </div>
-              <div className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+              <div className="mt-1.5 text-[11px] text-[var(--text-muted)] tabular-nums">
                 {t('detail.updatedAt', { time: formatTimeHms(detail.updatedAtMs) })}
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-5 grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
-              <div className="text-[10px] uppercase text-[var(--text-muted)] font-semibold">
-                {t('detail.summary.buyPrice')}
-              </div>
-              <div className="mt-1 text-lg font-bold font-mono text-emerald-400">
-                {formatPrice(detail.buyAsk)}
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)]">{buyLabel}</div>
-            </div>
-
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
-              <div className="text-[10px] uppercase text-[var(--text-muted)] font-semibold">
-                {t('detail.summary.sellPrice')}
-              </div>
-              <div className="mt-1 text-lg font-bold font-mono text-rose-400">
-                {formatPrice(detail.sellBid)}
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)]">{sellLabel}</div>
-            </div>
-
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
-              <div className="text-[10px] uppercase text-[var(--text-muted)] font-semibold">
-                {t('detail.summary.effectiveLiquidity')}
-              </div>
-              <div className="mt-1 text-lg font-bold font-mono">{formatCompactUsd(minLiq)}</div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                {t('detail.summary.effectiveLiquiditySub')}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
-              <div className="text-[10px] uppercase text-[var(--text-muted)] font-semibold">
-                {t('detail.summary.compatibleNetworks')}
-              </div>
-              <div className="mt-1 text-lg font-bold font-mono">
-                {detail.compatibleNetworks.length}
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)] truncate">
-                {detail.compatibleNetworks.length > 0
-                  ? detail.compatibleNetworks.join(', ')
-                  : t('detail.summary.noCompatible')}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3">
-              <div className="text-[10px] uppercase text-[var(--text-muted)] font-semibold">
-                {t('detail.summary.estProfit1k')}
-              </div>
-              <div
-                className={`mt-1 text-lg font-bold font-mono ${
-                  detail.netProfitUsd > 0 && detail.executable
-                    ? 'text-emerald-400'
-                    : 'text-rose-400'
-                }`}
-              >
-                {formatUsd(detail.netProfitUsd, true)}
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                {t('detail.summary.afterFees')}
               </div>
             </div>
           </div>
@@ -215,28 +168,39 @@ export function OpportunityDetailPage() {
           <div
             data-testid="estimated-fees-banner"
             role="status"
-            className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex items-center gap-2.5 text-xs text-amber-300"
+            className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex items-center gap-2.5 text-xs text-[var(--accent-amber)]"
           >
-            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
+            <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{t('detail.estimatedBanner')}</span>
           </div>
         )}
 
-        <CompatibleNetworksCard
-          coin={base ?? ''}
-          compatibleNetworks={detail.compatibleNetworks}
-          recommendedNetwork={detail.recommendedNetwork}
-          infeasibleReason={detail.infeasibleReason}
-          buyExchangeMeta={detail.buyExchangeMeta}
-        />
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          <div className="xl:col-span-7 space-y-4">
+            <CompatibleNetworksCard
+              coin={base ?? ''}
+              compatibleNetworks={detail.compatibleNetworks}
+              recommendedNetwork={detail.recommendedNetwork}
+              infeasibleReason={detail.infeasibleReason}
+              buyExchangeMeta={detail.buyExchangeMeta}
+            />
 
-        <ExchangeActionCards detail={detail} />
+            <DepthSpreadTable depth={detail.depth} />
 
-        <OrderBookPanel bids={combinedBids} asks={combinedAsks} />
+            <OrderBookPanel
+              buyAsks={buyBook?.asks ?? []}
+              sellBids={sellBook?.bids ?? []}
+              buyExchangeLabel={buyLabel}
+              sellExchangeLabel={sellLabel}
+            />
+          </div>
 
-        <DepthSpreadTable depth={detail.depth} />
+          <div className="xl:col-span-5 space-y-4 xl:sticky xl:top-20">
+            <NetProfitCalculator detail={detail} />
 
-        <NetProfitCalculator detail={detail} />
+            <ExchangeActionCards detail={detail} />
+          </div>
+        </div>
       </div>
     </AppShell>
   );

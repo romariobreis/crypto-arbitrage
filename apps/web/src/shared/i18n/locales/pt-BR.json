@@ -23,7 +23,10 @@
     "ccxtFallback": "CCXT Fallback",
     "directRest": "REST Direto",
     "mock": "Mock",
-    "noData": "Aguardando telemetria das exchanges..."
+    "noData": "Aguardando telemetria das exchanges...",
+    "loading": "Carregando telemetria...",
+    "error": "Falha ao consultar saúde das exchanges.",
+    "close": "Fechar"
   },
   "auth": {
     "loginTitle": "Entrar na plataforma",
@@ -55,13 +58,18 @@
     "lastUpdate": "Última {{time}}",
     "usdtBrl": "USDT/BRL",
     "refreshNow": "Atualizar agora",
+    "sse": {
+      "disconnectedTitle": "Feed ao vivo desconectado",
+      "disconnectedDesc": "Os preços exibidos podem estar congelados (última atualização às {{time}}).",
+      "reconnect": "Reconectar / Atualizar"
+    },
     "kpis": {
       "opportunities": "OPORTUNIDADES",
       "opportunitiesSub": "ativas no filtro atual",
       "netProfitable": "LUCRATIVAS LÍQ.",
       "netProfitableSub": "já descontando fees + saque",
-      "bestSpread": "MELHOR SPREAD",
-      "bestSpreadEmpty": "Nenhuma oportunidade",
+      "bestSpread": "MELHOR SPREAD LÍQ.",
+      "bestSpreadEmpty": "Nenhuma oportunidade executável",
       "totalLiquidity": "LIQUIDEZ TOTAL",
       "totalLiquiditySub": "somatório dos lados menores",
       "activeRoutes": "ROTAS ATIVAS",
@@ -69,21 +77,30 @@
     },
     "matrix": {
       "title": "MATRIZ DE ROTAS PERMITIDAS",
-      "hint": "Clique no cruzamento linha (compra) × coluna (venda) para habilitar a rota",
+      "hint": "Clique no cruzamento linha (compra) × coluna (venda) ou no cabeçalho da exchange para alternar rotas",
       "buySellHeader": "compra \\ venda",
       "clear": "Limpar",
       "selectAll": "Selecionar todos",
+      "collapse": "Recolher matriz",
+      "expand": "Expandir matriz",
+      "summary": "{{active}} / {{total}} rotas habilitadas · {{live}} com oportunidade ativa",
       "legendEnabled": "rota habilitada",
       "legendDisabled": "desabilitada",
       "legendActive": "oportunidade ativa nessa rota",
-      "toggleRouteAria": "Alternar rota compra {{buy}} e venda {{sell}}"
+      "toggleRouteAria": "Alternar rota compra {{buy}} e venda {{sell}}",
+      "activeSuffix": "(oportunidade ativa)",
+      "toggleBuyRowAria": "Alternar todas as rotas de compra em {{exchange}}",
+      "toggleSellColAria": "Alternar todas as rotas de venda em {{exchange}}"
     },
     "filters": {
       "searchPlaceholder": "Buscar par (BTC, SOL, PEPE...)",
-      "spreadMin": "Spread mín.",
+      "clearSearch": "Limpar busca",
+      "spreadMin": "Spread líq. mín.",
       "volumeMin": "Volume mín.",
       "commonNetwork": "Rede comum",
-      "favorites": "Favoritos"
+      "favorites": "Favoritos",
+      "resetAll": "Limpar filtros",
+      "allOption": "Todos"
     },
     "table": {
       "title": "OPORTUNIDADES",
@@ -91,13 +108,16 @@
       "colRoute": "ROTA",
       "colPrices": "PREÇOS (ASK → BID)",
       "colSpread": "SPREAD",
+      "colNetSpread": "SPREAD LÍQ.",
       "colLiquidity": "LIQUIDEZ 24H",
       "colNetworks": "REDES",
       "colNet1k": "LÍQ. / 1K USDT",
       "colAge": "IDADE",
       "colActions": "AÇÕES",
       "newBadge": "NOVO",
+      "staleBadge": "DEFASADO",
       "grossSpreadLabel": "Spread bruto",
+      "grossLabel": "Bruto {{value}}",
       "net1kSub": "após fees + saque",
       "buyLabel": "BUY",
       "sellLabel": "SELL",
@@ -107,9 +127,12 @@
       "minutesAgo": "{{count}}m",
       "viewDetail": "Ver detalhe",
       "hideRow": "Ocultar temporariamente",
+      "hiddenCount": "{{count}} oculta(s)",
+      "restoreHidden": "Restaurar",
       "openExchanges": "Abrir exchanges",
       "toggleFavorite": "Favoritar par",
-      "empty": "Nenhuma oportunidade encontrada para os filtros selecionados."
+      "empty": "Nenhuma oportunidade encontrada para os filtros selecionados.",
+      "resetEmptyCta": "Limpar filtros e restaurar rotas"
     }
   },
   "detail": {
@@ -118,6 +141,8 @@
     "buyAt": "compre na",
     "sellAt": "venda na",
     "netSpread": "SPREAD LÍQUIDO",
+    "infeasibleBadge": "INVIÁVEL",
+    "executionWarning": "Operação não executável ou com retorno líquido negativo — confira redes e taxas antes de operar.",
     "per1k": "≈ {{profit}} por US$ 1.000 alocados · Bruto {{gross}}",
     "updatedAt": "Atualizado em {{time}}",
     "estimatedBanner": "Taxas estimadas — API privada indisponível para uma das exchanges. Os valores de saque e taxa de trade usam fallback conservador.",
@@ -149,13 +174,16 @@
       "free": "grátis",
       "minWithdraw": "Saque mínimo",
       "availableVolume": "Volume disponível",
+      "estimatedSuffix": "(est.)",
       "openExchange": "Abrir {{exchange}}"
     },
     "orderbook": {
-      "title": "BOOK DE ORDENS",
-      "subtitle": "top 8 níveis em cada lado",
+      "title": "BOOK DE ORDENS (ASKS COMPRA × BIDS VENDA)",
+      "subtitle": "top 8 níveis executáveis de cada perna",
       "bidsTitle": "OFERTAS DE COMPRA (BIDS)",
       "asksTitle": "OFERTAS DE VENDA (ASKS)",
+      "buyLegTitle": "PERNA COMPRA · ASKS EM {{exchange}}",
+      "sellLegTitle": "PERNA VENDA · BIDS EM {{exchange}}",
       "price": "PREÇO",
       "qty": "QUANTIDADE",
       "total": "TOTAL",
@@ -178,6 +206,10 @@
       "title": "CALCULADORA DE LUCRO LÍQUIDO",
       "subtitle": "todas as taxas embutidas",
       "investmentLabel": "VALOR DO INVESTIMENTO",
+      "serverVwap": "VWAP Servidor",
+      "offlineEstimate": "Estimativa top-of-book (offline)",
+      "simulating": "Calculando...",
+      "minInvestmentHint": "Investimento mínimo: $10 USDT",
       "viable": "OPERAÇÃO VIÁVEL",
       "infeasible": "OPERAÇÃO INVIÁVEL",
       "netProfitLabel": "Lucro líquido: {{value}}",

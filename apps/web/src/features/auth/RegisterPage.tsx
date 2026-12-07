@@ -55,7 +55,7 @@ export function RegisterPage() {
 
       <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 shadow-xl">
         <div className="mb-6">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/15 text-indigo-400 mb-3">
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/15 text-[var(--accent-indigo)] mb-3">
             {t('nav.spotSpot')}
           </div>
           <h1 className="text-2xl font-bold tracking-tight">{t('auth.registerTitle')}</h1>
@@ -65,7 +65,7 @@ export function RegisterPage() {
         {error && (
           <div
             role="alert"
-            className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-400"
+            className="mb-4 rounded-lg border border-[var(--accent-rose)]/40 bg-[var(--accent-rose)]/10 px-3 py-2 text-sm text-[var(--accent-rose)]"
           >
             {error}
           </div>
@@ -87,7 +87,7 @@ export function RegisterPage() {
               minLength={2}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-indigo-500"
             />
           </div>
 
@@ -106,7 +106,7 @@ export function RegisterPage() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-indigo-500"
             />
           </div>
 
@@ -126,7 +126,7 @@ export function RegisterPage() {
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-indigo-500"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-indigo-500"
             />
           </div>
 
@@ -155,7 +155,7 @@ export function RegisterPage() {
 
         <p className="mt-6 text-center text-sm text-[var(--text-secondary)]">
           {t('auth.hasAccount')}{' '}
-          <Link to="/login" className="font-semibold text-indigo-400 hover:underline">
+          <Link to="/login" className="font-semibold text-[var(--accent-indigo)] hover:underline">
             {t('auth.goToLogin')}
           </Link>
         </p>

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { EXCHANGE_IDS } from '@arb/domain';
-import { RefreshCw } from 'lucide-react';
+import { EXCHANGE_IDS, type ExchangeId } from '@arb/domain';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { AppShell } from '../../app/layouts/AppShell.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { apiClient } from '../../shared/api/client.js';
@@ -76,8 +76,54 @@ export function DashboardPage() {
     persistRoutes(Array.from(set));
   };
 
+  const handleToggleBuyRow = (buy: ExchangeId) => {
+    const set = new Set(disabledRoutes);
+    const rowRoutes = EXCHANGE_IDS.filter((sell) => sell !== buy).map((sell) => `${buy}:${sell}`);
+    const allEnabled = rowRoutes.every((r) => !set.has(r));
+    for (const r of rowRoutes) {
+      if (allEnabled) {
+        set.add(r);
+      } else {
+        set.delete(r);
+      }
+    }
+    persistRoutes(Array.from(set));
+  };
+
+  const handleToggleSellCol = (sell: ExchangeId) => {
+    const set = new Set(disabledRoutes);
+    const colRoutes = EXCHANGE_IDS.filter((buy) => buy !== sell).map((buy) => `${buy}:${sell}`);
+    const allEnabled = colRoutes.every((r) => !set.has(r));
+    for (const r of colRoutes) {
+      if (allEnabled) {
+        set.add(r);
+      } else {
+        set.delete(r);
+      }
+    }
+    persistRoutes(Array.from(set));
+  };
+
   const handleClearAll = () => persistRoutes([...ALL_DIRECTED_ROUTES]);
   const handleSelectAll = () => persistRoutes([]);
+
+  const handleResetFilters = () => {
+    setSearch('');
+    setSpreadMin(0);
+    setVolumeMin(0);
+    setNetworkMatch(false);
+    setOnlyFavorites(false);
+  };
+
+  const handleResetEmpty = () => {
+    handleResetFilters();
+    setHiddenIds(new Set());
+    persistRoutes([]);
+  };
+
+  const hasActiveFilters = Boolean(
+    search.trim() || spreadMin > 0 || volumeMin > 0 || networkMatch || onlyFavorites,
+  );
 
   const handleToggleFavorite = (pair: string) => {
     const upper = pair.toUpperCase();
@@ -163,8 +209,10 @@ export function DashboardPage() {
       );
     }).length;
 
-    const bestOpp = sorted.reduce<(typeof sorted)[number] | null>(
-      (best, cur) => (!best || cur.grossSpreadPct > best.grossSpreadPct ? cur : best),
+    const executable = sorted.filter((o) => o.executable);
+    const pool = executable.length > 0 ? executable : sorted;
+    const bestOpp = pool.reduce<(typeof sorted)[number] | null>(
+      (best, cur) => (!best || cur.netSpreadPct > best.netSpreadPct ? cur : best),
       null,
     );
 
@@ -174,7 +222,7 @@ export function DashboardPage() {
       kpis: {
         totalOpportunities: sorted.length,
         netProfitableCount: sorted.filter((o) => o.netProfitUsd > 0 && o.executable).length,
-        bestSpread: bestOpp?.grossSpreadPct ?? 0,
+        bestSpread: bestOpp?.netSpreadPct ?? 0,
         totalLiquidityUsd: sorted.reduce((sum, o) => sum + minLiq(o), 0),
         activeRoutes: Math.max(0, ALL_DIRECTED_ROUTES.length - validDisabledCount),
         totalRoutes: ALL_DIRECTED_ROUTES.length,
@@ -196,10 +244,10 @@ export function DashboardPage() {
 
   const statusDotClass =
     status === 'live'
-      ? 'bg-emerald-400'
+      ? 'bg-[var(--accent-emerald)]'
       : status === 'connecting'
-        ? 'bg-amber-400 animate-pulse'
-        : 'bg-rose-500';
+        ? 'bg-[var(--accent-amber)] animate-pulse'
+        : 'bg-[var(--accent-rose)]';
   const statusText =
     status === 'live'
       ? t('dashboard.live')
@@ -246,14 +294,45 @@ export function DashboardPage() {
           </div>
         </div>
 
+        {status === 'disconnected' && (
+          <div
+            role="alert"
+            data-testid="sse-disconnected-banner"
+            className="sticky top-0 z-20 rounded-xl border border-[var(--accent-rose)]/40 bg-[var(--accent-rose)]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-[var(--accent-rose)] shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-bold text-[var(--accent-rose)]">
+                  {t('dashboard.sse.disconnectedTitle')}
+                </div>
+                <div className="text-xs text-[var(--text-secondary)]">
+                  {t('dashboard.sse.disconnectedDesc', { time: formatTimeHms(lastUpdatedMs) })}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-rose)]/40 bg-[var(--bg-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-rose)] cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              {t('dashboard.sse.reconnect')}
+            </button>
+          </div>
+        )}
+
         <KpiSummaryRow kpis={kpis} bestPair={bestPair} />
 
         <RouteMatrix10x10
           disabledRoutes={disabledRoutes}
           activeRouteKeys={activeRouteKeys}
           onToggleRoute={handleToggleRoute}
+          onToggleBuyRow={handleToggleBuyRow}
+          onToggleSellCol={handleToggleSellCol}
           onClearAll={handleClearAll}
           onSelectAll={handleSelectAll}
+          defaultExpanded={false}
         />
 
         <OpportunityFiltersBar
@@ -267,6 +346,8 @@ export function DashboardPage() {
           onNetworkMatchChange={setNetworkMatch}
           onlyFavorites={onlyFavorites}
           onOnlyFavoritesChange={setOnlyFavorites}
+          hasActiveFilters={hasActiveFilters}
+          onResetAll={handleResetFilters}
         />
 
         <OpportunitiesTable
@@ -278,6 +359,9 @@ export function DashboardPage() {
           onSortChange={handleSortChange}
           onToggleFavorite={handleToggleFavorite}
           onHideRow={(id) => setHiddenIds((prev) => new Set(prev).add(id))}
+          hiddenCount={hiddenIds.size}
+          onRestoreHidden={() => setHiddenIds(new Set())}
+          onResetEmpty={handleResetEmpty}
         />
       </div>
     </AppShell>

@@ -112,10 +112,24 @@ describe('Dashboard components & SSE stream hook', () => {
 
       const items = [withDepth, withoutDepth].filter((opp) => {
         if (search && !opp.pair.toUpperCase().includes(search.toUpperCase())) return false;
+        if (spreadMin > 0 && opp.netSpreadPct < spreadMin) return false;
+        if (
+          volumeMin > 0 &&
+          Math.min(opp.liquidityBuyUsd ?? 0, opp.liquiditySellUsd ?? 0) < volumeMin
+        )
+          return false;
         if (networkMatch && !opp.executable) return false;
         if (onlyFavorites && opp.pair !== 'ENS-USDT') return false;
         return true;
       });
+
+      const handleResetAll = () => {
+        setSearch('');
+        setSpreadMin(0);
+        setVolumeMin(0);
+        setNetworkMatch(false);
+        setOnlyFavorites(false);
+      };
 
       return (
         <I18nextProvider i18n={i18n}>
@@ -131,6 +145,7 @@ describe('Dashboard components & SSE stream hook', () => {
               onNetworkMatchChange={setNetworkMatch}
               onlyFavorites={onlyFavorites}
               onOnlyFavoritesChange={setOnlyFavorites}
+              onResetAll={handleResetAll}
             />
             <OpportunitiesTable
               items={items}
@@ -152,11 +167,29 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(screen.getByTestId('opportunity-row-BTC-USDT')).toBeInTheDocument();
     expect(screen.getByText('5.2% @ $1k')).toBeInTheDocument();
 
+    // Numeric filter inputs & preset chips
+    await user.click(screen.getByTestId('filter-spread-preset-2'));
+    expect(screen.getByTestId('filter-spread-min')).toHaveValue(2);
+
+    await user.click(screen.getByTestId('filter-volume-preset-5000'));
+    expect(screen.getByTestId('filter-volume-min')).toHaveValue(5000);
+
     await user.click(screen.getByTestId('filter-network-match'));
     expect(screen.queryByTestId('opportunity-row-BTC-USDT')).not.toBeInTheDocument();
 
     await user.type(screen.getByTestId('filter-search'), 'MISSING');
     expect(screen.queryByTestId('opportunity-row-ENS-USDT')).not.toBeInTheDocument();
+
+    // Clear search button
+    await user.click(screen.getByTestId('filter-search-clear'));
+    expect(screen.getByTestId('filter-search')).toHaveValue('');
+    expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
+
+    // Reset all filters button
+    await user.click(screen.getByTestId('filter-reset-all'));
+    expect(screen.getByTestId('filter-spread-min')).toHaveValue(0);
+    expect(screen.getByTestId('filter-volume-min')).toHaveValue(0);
+    expect(screen.getByTestId('opportunity-row-BTC-USDT')).toBeInTheDocument();
   });
 
   it('connects EventSource, receives snapshot & live updates, and tracks status', async () => {
@@ -216,9 +249,13 @@ describe('Dashboard components & SSE stream hook', () => {
 
   it('renders full DashboardPage with AppShell, KPIs, Matrix, Filters, and Table', async () => {
     const listeners = new Map<string, Array<(e: MessageEvent<string>) => void>>();
+    let latestEventSource: { onerror: (() => void) | null } | null = null;
     class MockEventSource {
       onerror: (() => void) | null = null;
-      constructor(public url: string) {}
+      constructor(public url: string) {
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        latestEventSource = this;
+      }
       addEventListener(type: string, cb: (e: MessageEvent<string>) => void) {
         const list = listeners.get(type) ?? [];
         list.push(cb);
@@ -290,6 +327,12 @@ describe('Dashboard components & SSE stream hook', () => {
     });
     expect(screen.getByTestId('fx-usdt-brl')).toHaveTextContent('R$ 5.70');
 
+    // Matrix is collapsed by default; expand it before clicking cells
+    const matrixToggle = screen.getByTestId('matrix-collapse-toggle');
+    expect(matrixToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(matrixToggle);
+    expect(matrixToggle).toHaveAttribute('aria-expanded', 'true');
+
     // Toggle matrix cell and clear/select all
     await user.click(screen.getByTestId('matrix-cell-okx-gateio'));
     expect(screen.getByTestId('kpi-active-routes')).toHaveTextContent('89 / 90');
@@ -300,12 +343,28 @@ describe('Dashboard components & SSE stream hook', () => {
     await user.click(screen.getByTestId('matrix-select-all'));
     expect(screen.getByTestId('kpi-active-routes')).toHaveTextContent('90 / 90');
 
-    // Exercise table sort, favorite, manual refresh, and hide row
+    // Verify netSpreadPct sorting & aria-sort
+    const spreadSortBtn = screen.getByRole('button', { name: /SPREAD LÍQ\./i });
+    const spreadTh = spreadSortBtn.closest('th');
+    expect(spreadTh).toHaveAttribute('aria-sort', 'descending');
+    await user.click(spreadSortBtn);
+    expect(spreadTh).toHaveAttribute('aria-sort', 'ascending');
+
+    // Exercise favorite, manual refresh, hide row, and restore hidden rows
     await user.click(screen.getByLabelText('Favoritar par'));
-    await user.click(screen.getByRole('button', { name: /SPREAD/i }));
     await user.click(screen.getByTestId('manual-refresh'));
     await user.click(screen.getByLabelText('Ocultar temporariamente'));
     expect(screen.queryByTestId('opportunity-row-ENS-USDT')).not.toBeInTheDocument();
+
+    const restoreBtn = screen.getByTestId('restore-hidden-rows');
+    await user.click(restoreBtn);
+    expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
+
+    // SSE disconnected banner on EventSource.onerror
+    act(() => {
+      latestEventSource?.onerror?.();
+    });
+    expect(screen.getByTestId('sse-disconnected-banner')).toBeInTheDocument();
 
     // Toggle theme and locale in AppShell
     await user.click(screen.getByTestId('theme-toggle'));

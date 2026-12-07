@@ -39,6 +39,19 @@ export const EXCHANGE_COLORS: Record<ExchangeId, string> = {
   cryptocom: '#1199fa',
 };
 
+export const EXCHANGE_TEXT_ON_COLOR: Record<ExchangeId, string> = {
+  binance: '#020617',
+  okx: '#020617',
+  bybit: '#020617',
+  gateio: '#ffffff',
+  coinbase: '#ffffff',
+  bitget: '#020617',
+  kraken: '#ffffff',
+  kucoin: '#020617',
+  mexc: '#020617',
+  cryptocom: '#ffffff',
+};
+
 export function formatPrice(value: number): string {
   if (!Number.isFinite(value)) return '$0.00';
   if (value >= 1000)

@@ -122,14 +122,27 @@ describe('OpportunityDetail components & page', () => {
     );
 
     expect(screen.getByTestId('calculator-status-card')).toHaveTextContent('OPERAÇÃO VIÁVEL');
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent(
+      'Estimativa top-of-book (offline)',
+    );
 
     await user.click(screen.getByTestId('calculator-preset-5000'));
     expect(screen.getByTestId('calculator-input')).toHaveValue(5000);
     expect(screen.getByTestId('calculator-net-usd')).toHaveTextContent('+$238.75');
 
     await user.clear(screen.getByTestId('calculator-input'));
+    expect(screen.getByTestId('calculator-validation-hint')).toHaveTextContent(
+      'Investimento mínimo: $10 USDT',
+    );
+    await user.type(screen.getByTestId('calculator-input'), '5');
+    expect(screen.getByTestId('calculator-validation-hint')).toHaveTextContent(
+      'Investimento mínimo: $10 USDT',
+    );
+
+    await user.clear(screen.getByTestId('calculator-input'));
     await user.type(screen.getByTestId('calculator-input'), '100');
     expect(screen.getByTestId('calculator-input')).toHaveValue(100);
+    expect(screen.queryByTestId('calculator-validation-hint')).not.toBeInTheDocument();
 
     rerender(
       <I18nextProvider i18n={i18n}>
@@ -145,6 +158,44 @@ describe('OpportunityDetail components & page', () => {
     expect(screen.getByTestId('calculator-status-card')).toHaveTextContent('OPERAÇÃO INVIÁVEL');
   });
 
+  it('switches NetProfitCalculator badge to server VWAP when simulateProfit resolves', async () => {
+    const detail = makeDetail();
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      const s = String(url);
+      if (s.includes('/simulate')) {
+        return new Response(
+          JSON.stringify({
+            opportunityId: detail.id,
+            investmentUsd: 1000,
+            buyQty: 100,
+            buyFeeUsd: 1,
+            sellTotalUsd: 1050,
+            sellFeeUsd: 1.05,
+            withdrawFeeUsd: 1,
+            grossProfitUsd: 50,
+            netProfitUsd: 46.95,
+            netProfitPct: 4.695,
+            executable: true,
+            infeasibleReason: null,
+            estimatedFees: false,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={detail} />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    });
+  });
+
   it('renders CompatibleNetworksCard, ExchangeActionCards with external links, OrderBookPanel, and DepthSpreadTable', () => {
     const detail = makeDetail();
     render(
@@ -157,8 +208,28 @@ describe('OpportunityDetail components & page', () => {
           buyExchangeMeta={detail.buyExchangeMeta}
         />
         <ExchangeActionCards detail={detail} />
-        <OrderBookPanel bids={[[10, 50]]} asks={[[10.1, 40]]} />
-        <DepthSpreadTable depth={detail.depth} />
+        <OrderBookPanel
+          buyAsks={[[10.1, 40]]}
+          sellBids={[[10, 50]]}
+          buyExchangeLabel="OKX"
+          sellExchangeLabel="Gate.io"
+        />
+        <DepthSpreadTable
+          depth={[
+            ...detail.depth!,
+            {
+              notional: 10000,
+              vwapBuy: 10.2,
+              vwapSell: 10.3,
+              effectiveSpread: 0.98,
+              insufficientLiquidity: false,
+              filledNotionalBuy: 9000,
+              filledNotionalSell: 10000,
+              bookExhaustedBuy: true,
+              bookExhaustedSell: false,
+            },
+          ]}
+        />
       </I18nextProvider>,
     );
 
@@ -170,7 +241,88 @@ describe('OpportunityDetail components & page', () => {
     );
     expect(screen.getByText('RECOMENDADA')).toBeInTheDocument();
     expect(screen.getByText('Liquidez suficiente')).toBeInTheDocument();
-    expect(screen.getByText('Book truncado pela exchange')).toBeInTheDocument();
+    const exhaustedCells = screen.getAllByText('Book truncado pela exchange');
+    expect(exhaustedCells.length).toBe(2);
+    for (const cell of exhaustedCells) {
+      expect(cell).toHaveClass('text-[var(--accent-amber)]');
+    }
+    expect(screen.getByText(/PERNA COMPRA · ASKS EM OKX/i)).toBeInTheDocument();
+    expect(screen.getByText(/PERNA VENDA · BIDS EM Gate\.io/i)).toBeInTheDocument();
+  });
+
+  it('renders infeasible hero badge, execution warning, and muted CTA buttons when executable is false', async () => {
+    const detail = makeDetail({
+      executable: false,
+      infeasibleReason: 'NO_COMMON_NETWORK',
+      compatibleNetworks: [],
+      recommendedNetwork: null,
+      netSpreadPct: -0.5,
+      netProfitUsd: -5,
+    });
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      const s = String(url);
+      if (s.includes('/v1/auth/refresh')) {
+        return new Response(
+          JSON.stringify({
+            accessToken: 'jwt',
+            user: { id: 'u1', email: 'a@b.com', name: 'Tester', role: 'USER' },
+          }),
+          { status: 200 },
+        );
+      }
+      if (s.includes('/v1/users/me/preferences')) {
+        return new Response(
+          JSON.stringify({ theme: 'dark', locale: 'pt-BR', disabledRoutes: [], favoritePairs: [] }),
+          { status: 200 },
+        );
+      }
+      if (s.includes('/v1/arbitrage/')) {
+        return new Response(JSON.stringify(detail), { status: 200 });
+      }
+      if (s.includes('/v1/book')) {
+        return new Response(
+          JSON.stringify({
+            exchange: 'okx',
+            pair: 'ENS-USDT',
+            bids: [[10, 10]],
+            asks: [[10.1, 10]],
+            availableBuy: 10,
+            availableSell: 10,
+            fetchedAtMs: Date.now(),
+          }),
+          { status: 200 },
+        );
+      }
+      if (s.includes('/v1/health/exchanges')) {
+        return new Response(JSON.stringify({ generatedAtMs: Date.now(), exchanges: [] }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <MemoryRouter initialEntries={['/opportunities/ENS-USDT%3Aokx%3Agateio']}>
+              <Routes>
+                <Route path="/opportunities/:id" element={<OpportunityDetailPage />} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('infeasible-badge')).toHaveTextContent('INVIÁVEL');
+    });
+    expect(screen.getByTestId('execution-warning')).toBeInTheDocument();
+    expect(screen.getByTestId('open-buy-exchange')).toHaveClass('bg-[var(--bg-elevated)]');
+    expect(screen.getByTestId('open-sell-exchange')).toHaveClass('bg-[var(--bg-elevated)]');
   });
 
   it('renders OpportunityDetailPage with estimated fees banner from API', async () => {

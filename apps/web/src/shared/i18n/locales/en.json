@@ -23,7 +23,10 @@
     "ccxtFallback": "CCXT Fallback",
     "directRest": "Direct REST",
     "mock": "Mock",
-    "noData": "Waiting for exchange telemetry..."
+    "noData": "Waiting for exchange telemetry...",
+    "loading": "Loading telemetry...",
+    "error": "Failed to fetch exchange health.",
+    "close": "Close"
   },
   "auth": {
     "loginTitle": "Sign in to platform",
@@ -55,13 +58,18 @@
     "lastUpdate": "Last {{time}}",
     "usdtBrl": "USDT/BRL",
     "refreshNow": "Refresh now",
+    "sse": {
+      "disconnectedTitle": "Live feed disconnected",
+      "disconnectedDesc": "Displayed quotes may be frozen (last updated at {{time}}).",
+      "reconnect": "Reconnect / Refresh"
+    },
     "kpis": {
       "opportunities": "OPPORTUNITIES",
       "opportunitiesSub": "active in current filter",
       "netProfitable": "NET PROFITABLE",
       "netProfitableSub": "after fees + withdrawal",
-      "bestSpread": "BEST SPREAD",
-      "bestSpreadEmpty": "No opportunities",
+      "bestSpread": "BEST NET SPREAD",
+      "bestSpreadEmpty": "No executable opportunities",
       "totalLiquidity": "TOTAL LIQUIDITY",
       "totalLiquiditySub": "sum of smaller sides",
       "activeRoutes": "ACTIVE ROUTES",
@@ -69,21 +77,30 @@
     },
     "matrix": {
       "title": "ALLOWED ROUTES MATRIX",
-      "hint": "Click a row (buy) × column (sell) intersection to toggle the route",
+      "hint": "Click a row (buy) × column (sell) intersection or an exchange header to toggle routes",
       "buySellHeader": "buy \\ sell",
       "clear": "Clear",
       "selectAll": "Select all",
+      "collapse": "Collapse matrix",
+      "expand": "Expand matrix",
+      "summary": "{{active}} / {{total}} routes enabled · {{live}} with active opportunity",
       "legendEnabled": "enabled route",
       "legendDisabled": "disabled",
       "legendActive": "active opportunity on route",
-      "toggleRouteAria": "Toggle buy {{buy}} and sell {{sell}} route"
+      "toggleRouteAria": "Toggle buy {{buy}} and sell {{sell}} route",
+      "activeSuffix": "(active opportunity)",
+      "toggleBuyRowAria": "Toggle all buy routes on {{exchange}}",
+      "toggleSellColAria": "Toggle all sell routes on {{exchange}}"
     },
     "filters": {
       "searchPlaceholder": "Search pair (BTC, SOL, PEPE...)",
-      "spreadMin": "Min. spread",
+      "clearSearch": "Clear search",
+      "spreadMin": "Min. net spread",
       "volumeMin": "Min. volume",
       "commonNetwork": "Common network",
-      "favorites": "Favorites"
+      "favorites": "Favorites",
+      "resetAll": "Reset filters",
+      "allOption": "All"
     },
     "table": {
       "title": "OPPORTUNITIES",
@@ -91,13 +108,16 @@
       "colRoute": "ROUTE",
       "colPrices": "PRICES (ASK → BID)",
       "colSpread": "SPREAD",
+      "colNetSpread": "NET SPREAD",
       "colLiquidity": "24H LIQUIDITY",
       "colNetworks": "NETWORKS",
       "colNet1k": "NET / 1K USDT",
       "colAge": "AGE",
       "colActions": "ACTIONS",
       "newBadge": "NEW",
+      "staleBadge": "STALE",
       "grossSpreadLabel": "Gross spread",
+      "grossLabel": "Gross {{value}}",
       "net1kSub": "after fees + withdrawal",
       "buyLabel": "BUY",
       "sellLabel": "SELL",
@@ -107,9 +127,12 @@
       "minutesAgo": "{{count}}m",
       "viewDetail": "View detail",
       "hideRow": "Hide temporarily",
+      "hiddenCount": "{{count}} hidden",
+      "restoreHidden": "Restore",
       "openExchanges": "Open exchanges",
       "toggleFavorite": "Favorite pair",
-      "empty": "No opportunities found for the selected filters."
+      "empty": "No opportunities found for the selected filters.",
+      "resetEmptyCta": "Reset filters & restore routes"
     }
   },
   "detail": {
@@ -118,6 +141,8 @@
     "buyAt": "buy on",
     "sellAt": "sell on",
     "netSpread": "NET SPREAD",
+    "infeasibleBadge": "INFEASIBLE",
+    "executionWarning": "Trade is not executable or has negative net profit — verify networks and fees before trading.",
     "per1k": "≈ {{profit}} per US$ 1,000 allocated · Gross {{gross}}",
     "updatedAt": "Updated at {{time}}",
     "estimatedBanner": "Estimated fees — private API unavailable for one of the exchanges. Withdrawal and trade fees use conservative fallback.",
@@ -149,13 +174,16 @@
       "free": "free",
       "minWithdraw": "Min. withdraw",
       "availableVolume": "Available volume",
+      "estimatedSuffix": "(est.)",
       "openExchange": "Open {{exchange}}"
     },
     "orderbook": {
-      "title": "ORDER BOOK",
-      "subtitle": "top 8 levels on each side",
+      "title": "ORDER BOOK (BUY ASKS × SELL BIDS)",
+      "subtitle": "top 8 executable levels on each leg",
       "bidsTitle": "BUY ORDERS (BIDS)",
       "asksTitle": "SELL ORDERS (ASKS)",
+      "buyLegTitle": "BUY LEG · ASKS ON {{exchange}}",
+      "sellLegTitle": "SELL LEG · BIDS ON {{exchange}}",
       "price": "PRICE",
       "qty": "QUANTITY",
       "total": "TOTAL",
@@ -178,6 +206,10 @@
       "title": "NET PROFIT CALCULATOR",
       "subtitle": "all fees included",
       "investmentLabel": "INVESTMENT AMOUNT",
+      "serverVwap": "Server VWAP",
+      "offlineEstimate": "Top-of-book estimate (offline)",
+      "simulating": "Calculating...",
+      "minInvestmentHint": "Minimum investment: $10 USDT",
       "viable": "VIABLE TRADE",
       "infeasible": "INFEASIBLE TRADE",
       "netProfitLabel": "Net profit: {{value}}",

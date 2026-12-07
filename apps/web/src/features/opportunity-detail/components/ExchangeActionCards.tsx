@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowDownLeft, ArrowUpRight, ExternalLink } from 'lucide-react';
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, ExternalLink } from 'lucide-react';
 import type { OpportunityDetailResponse } from '../../../shared/api/types.js';
 import {
   EXCHANGE_LABELS,
@@ -30,123 +30,158 @@ export function ExchangeActionCards({ detail }: ExchangeActionCardsProps) {
     : undefined;
 
   const withdrawFeeUsd = recBuyNet ? recBuyNet.withdrawFee * detail.buyAsk : 5.0;
+  const isViable = detail.executable && detail.netProfitUsd > 0;
+
+  const secondaryCtaClass =
+    'mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-card)] font-bold text-xs py-2.5 transition';
 
   return (
-    <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      <div className="rounded-xl border border-emerald-500/30 bg-[var(--bg-card)] p-4 flex flex-col justify-between">
-        <div>
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5 mb-3">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-              <ArrowDownLeft className="w-4 h-4" />
-              {t('detail.exchanges.buyTitle', { exchange: buyLabel })}
-            </h2>
-          </div>
+    <section className="space-y-3">
+      {!isViable && (
+        <div
+          data-testid="execution-warning"
+          role="alert"
+          className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex items-center gap-2.5 text-xs text-[var(--accent-amber)]"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{t('detail.executionWarning')}</span>
+        </div>
+      )}
 
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <div className="text-xs font-semibold text-[var(--text-secondary)]">{buyLabel}</div>
-              <div className="text-2xl font-bold font-mono text-emerald-400">
-                {formatPrice(detail.buyAsk)}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-emerald-500/30 bg-[var(--bg-card)] p-4 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5 mb-3">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--accent-emerald)] flex items-center gap-1.5">
+                <ArrowDownLeft className="w-4 h-4" />
+                {t('detail.exchanges.buyTitle', { exchange: buyLabel })}
+              </h2>
+            </div>
+
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="text-xs font-semibold text-[var(--text-secondary)]">{buyLabel}</div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-[var(--accent-emerald)]">
+                  {formatPrice(detail.buyAsk)}
+                </div>
               </div>
+              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-[var(--accent-emerald)] border border-emerald-500/30">
+                ASK
+              </span>
             </div>
-            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-              ASK
-            </span>
+
+            <dl className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-muted)]">{t('detail.exchanges.tradeFee')}</dt>
+                <dd className="font-mono font-semibold tabular-nums">{buyTradeFeePct}%</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-muted)]">{t('detail.exchanges.withdrawFee')}</dt>
+                <dd className="font-mono font-semibold tabular-nums">
+                  {recBuyNet
+                    ? `~${formatUsd(withdrawFeeUsd)}`
+                    : `~${formatUsd(withdrawFeeUsd)} ${t('detail.exchanges.estimatedSuffix')}`}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-muted)]">{t('detail.exchanges.minWithdraw')}</dt>
+                <dd className="font-mono font-semibold tabular-nums">
+                  {recBuyNet ? `${recBuyNet.minWithdraw} ${base}` : '—'}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-muted)]">
+                  {t('detail.exchanges.availableVolume')}
+                </dt>
+                <dd className="font-mono font-semibold tabular-nums">
+                  {formatCompactUsd(detail.liquidityBuyUsd)}
+                </dd>
+              </div>
+            </dl>
           </div>
 
-          <dl className="space-y-2 text-xs">
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-muted)]">{t('detail.exchanges.tradeFee')}</dt>
-              <dd className="font-mono font-semibold">{buyTradeFeePct}%</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-muted)]">{t('detail.exchanges.withdrawFee')}</dt>
-              <dd className="font-mono font-semibold">~{formatUsd(withdrawFeeUsd)}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-muted)]">{t('detail.exchanges.minWithdraw')}</dt>
-              <dd className="font-mono font-semibold">
-                {recBuyNet ? `${recBuyNet.minWithdraw} ${base}` : '—'}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-muted)]">{t('detail.exchanges.availableVolume')}</dt>
-              <dd className="font-mono font-semibold">
-                {formatCompactUsd(detail.liquidityBuyUsd)}
-              </dd>
-            </div>
-          </dl>
+          <a
+            href={detail.buyExchangeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="open-buy-exchange"
+            className={
+              isViable
+                ? 'mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs py-2.5 transition'
+                : secondaryCtaClass
+            }
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {t('detail.exchanges.openExchange', { exchange: buyLabel })}
+          </a>
         </div>
 
-        <a
-          href={detail.buyExchangeUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-testid="open-buy-exchange"
-          className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs py-2.5 transition"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          {t('detail.exchanges.openExchange', { exchange: buyLabel })}
-        </a>
-      </div>
+        <div className="rounded-xl border border-rose-500/30 bg-[var(--bg-card)] p-4 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5 mb-3">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--accent-rose)] flex items-center gap-1.5">
+                <ArrowUpRight className="w-4 h-4" />
+                {t('detail.exchanges.sellTitle', { exchange: sellLabel })}
+              </h2>
+            </div>
 
-      <div className="rounded-xl border border-rose-500/30 bg-[var(--bg-card)] p-4 flex flex-col justify-between">
-        <div>
-          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5 mb-3">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1.5">
-              <ArrowUpRight className="w-4 h-4" />
-              {t('detail.exchanges.sellTitle', { exchange: sellLabel })}
-            </h2>
-          </div>
-
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <div className="text-xs font-semibold text-[var(--text-secondary)]">{sellLabel}</div>
-              <div className="text-2xl font-bold font-mono text-rose-400">
-                {formatPrice(detail.sellBid)}
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <div className="text-xs font-semibold text-[var(--text-secondary)]">
+                  {sellLabel}
+                </div>
+                <div className="text-2xl font-bold font-mono tabular-nums text-[var(--accent-rose)]">
+                  {formatPrice(detail.sellBid)}
+                </div>
               </div>
+              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-500/15 text-[var(--accent-rose)] border border-rose-500/30">
+                BID
+              </span>
             </div>
-            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
-              BID
-            </span>
+
+            <dl className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-muted)]">{t('detail.exchanges.tradeFee')}</dt>
+                <dd className="font-mono font-semibold tabular-nums">{sellTradeFeePct}%</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-muted)]">{t('detail.exchanges.depositFee')}</dt>
+                <dd className="font-mono font-semibold text-[var(--accent-emerald)]">
+                  {t('detail.exchanges.free')}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-muted)]">{t('detail.exchanges.minWithdraw')}</dt>
+                <dd className="font-mono font-semibold tabular-nums">
+                  {recSellNet ? `${recSellNet.minWithdraw} ${base}` : '—'}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-muted)]">
+                  {t('detail.exchanges.availableVolume')}
+                </dt>
+                <dd className="font-mono font-semibold tabular-nums">
+                  {formatCompactUsd(detail.liquiditySellUsd)}
+                </dd>
+              </div>
+            </dl>
           </div>
 
-          <dl className="space-y-2 text-xs">
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-muted)]">{t('detail.exchanges.tradeFee')}</dt>
-              <dd className="font-mono font-semibold">{sellTradeFeePct}%</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-muted)]">{t('detail.exchanges.depositFee')}</dt>
-              <dd className="font-mono font-semibold text-emerald-400">
-                {t('detail.exchanges.free')}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-muted)]">{t('detail.exchanges.minWithdraw')}</dt>
-              <dd className="font-mono font-semibold">
-                {recSellNet ? `${recSellNet.minWithdraw} ${base}` : '—'}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-muted)]">{t('detail.exchanges.availableVolume')}</dt>
-              <dd className="font-mono font-semibold">
-                {formatCompactUsd(detail.liquiditySellUsd)}
-              </dd>
-            </div>
-          </dl>
+          <a
+            href={detail.sellExchangeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="open-sell-exchange"
+            className={
+              isViable
+                ? 'mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs py-2.5 transition'
+                : secondaryCtaClass
+            }
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            {t('detail.exchanges.openExchange', { exchange: sellLabel })}
+          </a>
         </div>
-
-        <a
-          href={detail.sellExchangeUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          data-testid="open-sell-exchange"
-          className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs py-2.5 transition"
-        >
-          <ExternalLink className="w-3.5 h-3.5" />
-          {t('detail.exchanges.openExchange', { exchange: sellLabel })}
-        </a>
       </div>
     </section>
   );

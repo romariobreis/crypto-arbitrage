@@ -33,7 +33,7 @@ export function DepthSpreadTable({ depth }: DepthSpreadTableProps) {
                 <th className="py-2 px-2">{t('detail.depth.status')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]/50 font-mono">
+            <tbody className="divide-y divide-[var(--border-subtle)]/50 font-mono tabular-nums">
               {depth.map((band) => {
                 const isExhausted = band.bookExhaustedBuy || band.bookExhaustedSell;
                 const statusText = isExhausted
@@ -41,9 +41,10 @@ export function DepthSpreadTable({ depth }: DepthSpreadTableProps) {
                   : band.insufficientLiquidity
                     ? t('detail.depth.insufficient')
                     : t('detail.depth.sufficient');
-                const statusColor = band.insufficientLiquidity
-                  ? 'text-amber-400'
-                  : 'text-emerald-400';
+                const statusColor =
+                  isExhausted || band.insufficientLiquidity
+                    ? 'text-[var(--accent-amber)]'
+                    : 'text-[var(--accent-emerald)]';
 
                 return (
                   <tr key={band.notional}>
@@ -52,7 +53,9 @@ export function DepthSpreadTable({ depth }: DepthSpreadTableProps) {
                     <td className="py-2.5 px-2 text-right">{formatPrice(band.vwapSell)}</td>
                     <td
                       className={`py-2.5 px-2 text-right font-bold ${
-                        band.effectiveSpread > 0 ? 'text-emerald-400' : 'text-rose-400'
+                        band.effectiveSpread > 0
+                          ? 'text-[var(--accent-emerald)]'
+                          : 'text-[var(--accent-rose)]'
                       }`}
                     >
                       {formatPct(band.effectiveSpread)}

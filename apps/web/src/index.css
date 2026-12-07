@@ -11,7 +11,7 @@
   --border-strong: #2d3e64;
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-muted: #8b9bb4;
   --accent-indigo: #6366f1;
   --accent-emerald: #22c55e;
   --accent-rose: #f43f5e;
@@ -49,4 +49,9 @@ body {
     Roboto,
     sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-indigo);
+  outline-offset: 2px;
 }

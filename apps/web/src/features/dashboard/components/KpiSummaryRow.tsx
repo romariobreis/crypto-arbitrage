@@ -15,21 +15,27 @@ export function KpiSummaryRow({ kpis, bestPair }: KpiSummaryRowProps) {
       testId: 'kpi-opportunities',
       label: t('dashboard.kpis.opportunities'),
       value: String(kpis.totalOpportunities),
-      accent: 'text-indigo-400',
+      accent: 'text-[var(--accent-indigo)]',
       sub: t('dashboard.kpis.opportunitiesSub'),
     },
     {
       testId: 'kpi-net-profitable',
       label: t('dashboard.kpis.netProfitable'),
       value: String(kpis.netProfitableCount),
-      accent: kpis.netProfitableCount > 0 ? 'text-emerald-400' : 'text-[var(--text-primary)]',
+      accent:
+        kpis.netProfitableCount > 0 ? 'text-[var(--accent-emerald)]' : 'text-[var(--text-primary)]',
       sub: t('dashboard.kpis.netProfitableSub'),
     },
     {
       testId: 'kpi-best-spread',
       label: t('dashboard.kpis.bestSpread'),
       value: kpis.totalOpportunities > 0 ? formatPct(kpis.bestSpread) : '—',
-      accent: kpis.bestSpread > 0 ? 'text-emerald-400' : 'text-[var(--text-primary)]',
+      accent:
+        kpis.bestSpread > 0
+          ? 'text-[var(--accent-emerald)]'
+          : kpis.bestSpread < 0
+            ? 'text-[var(--accent-rose)]'
+            : 'text-[var(--text-primary)]',
       sub: bestPair ? bestPair.replace('-', '/') : t('dashboard.kpis.bestSpreadEmpty'),
     },
     {
@@ -62,7 +68,7 @@ export function KpiSummaryRow({ kpis, bestPair }: KpiSummaryRowProps) {
           <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             {card.label}
           </div>
-          <div className={`mt-1.5 text-2xl font-bold tracking-tight ${card.accent}`}>
+          <div className={`mt-1.5 text-2xl font-bold tracking-tight tabular-nums ${card.accent}`}>
             {card.value}
           </div>
           <div className="mt-1 text-xs text-[var(--text-muted)] truncate">{card.sub}</div>
