@@ -1,4 +1,9 @@
-import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  Optional,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { z } from 'zod';
 
 export interface GoogleUserProfile {
@@ -27,7 +32,9 @@ export class GoogleOAuthService {
   private readonly clientSecret: string;
   private readonly callbackUrl: string;
 
-  constructor(options?: { clientId?: string; clientSecret?: string; callbackUrl?: string }) {
+  constructor(
+    @Optional() options?: { clientId?: string; clientSecret?: string; callbackUrl?: string },
+  ) {
     this.clientId = options?.clientId ?? process.env['GOOGLE_CLIENT_ID'] ?? '';
     this.clientSecret = options?.clientSecret ?? process.env['GOOGLE_CLIENT_SECRET'] ?? '';
     this.callbackUrl =

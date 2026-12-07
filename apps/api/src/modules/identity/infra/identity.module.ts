@@ -119,7 +119,10 @@ import { PreferencesController } from './http/preferences.controller.js';
       useFactory: (userRepo: UserRepositoryPort) => new UpdatePreferencesUseCase(userRepo),
       inject: [USER_REPOSITORY_PORT],
     },
-    GoogleOAuthService,
+    {
+      provide: GoogleOAuthService,
+      useFactory: () => new GoogleOAuthService(),
+    },
     JwtAuthGuard,
   ],
   exports: [JwtAuthGuard, TOKEN_SERVICE_PORT],

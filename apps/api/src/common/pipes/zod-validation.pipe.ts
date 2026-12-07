@@ -2,6 +2,7 @@ import {
   type ArgumentMetadata,
   BadRequestException,
   Injectable,
+  Optional,
   type PipeTransform,
 } from '@nestjs/common';
 import { type ZodTypeAny, type infer as ZodInfer } from 'zod';
@@ -33,8 +34,8 @@ function isZodDtoClass(value: unknown): value is ZodDtoClass {
 @Injectable()
 export class ZodValidationPipe implements PipeTransform {
   constructor(
-    private readonly schema?: ZodTypeAny,
-    private readonly targetType: ArgumentMetadata['type'] = 'body',
+    @Optional() private readonly schema?: ZodTypeAny,
+    @Optional() private readonly targetType: ArgumentMetadata['type'] = 'body',
   ) {}
 
   transform(value: unknown, metadata: ArgumentMetadata): unknown {
