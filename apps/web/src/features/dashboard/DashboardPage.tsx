@@ -1,0 +1,285 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
+import { EXCHANGE_IDS } from '@arb/domain';
+import { RefreshCw } from 'lucide-react';
+import { AppShell } from '../../app/layouts/AppShell.js';
+import { useAuth } from '../auth/AuthContext.js';
+import { apiClient } from '../../shared/api/client.js';
+import { formatTimeHms } from '../../shared/utils/formatters.js';
+import { KpiSummaryRow } from './components/KpiSummaryRow.js';
+import { OpportunitiesTable, type TableSortBy } from './components/OpportunitiesTable.js';
+import { OpportunityFiltersBar } from './components/OpportunityFiltersBar.js';
+import { RouteMatrix10x10 } from './components/RouteMatrix10x10.js';
+import { useArbitrageStream } from './hooks/useArbitrageStream.js';
+
+const ALL_DIRECTED_ROUTES: string[] = [];
+for (const buy of EXCHANGE_IDS) {
+  for (const sell of EXCHANGE_IDS) {
+    if (buy !== sell) ALL_DIRECTED_ROUTES.push(`${buy}:${sell}`);
+  }
+}
+
+export function DashboardPage() {
+  const { t } = useTranslation();
+  const { user, preferences, updatePreferences } = useAuth();
+  const { opportunities, status, lastUpdatedMs, newIds, refetch } = useArbitrageStream(
+    Boolean(user),
+  );
+
+  const { data: fxData } = useQuery({
+    queryKey: ['fx-usdt-brl'],
+    queryFn: () => apiClient.getUsdtBrlRate(),
+    refetchInterval: 60_000,
+    enabled: Boolean(user),
+  });
+
+  const [search, setSearch] = useState('');
+  const [spreadMin, setSpreadMin] = useState(0);
+  const [volumeMin, setVolumeMin] = useState(0);
+  const [networkMatch, setNetworkMatch] = useState(false);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [sortBy, setSortBy] = useState<TableSortBy>('netSpreadPct');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+
+  const [disabledRoutes, setDisabledRoutes] = useState<string[]>(preferences.disabledRoutes);
+  const [favoritePairs, setFavoritePairs] = useState<string[]>(preferences.favoritePairs);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setDisabledRoutes(preferences.disabledRoutes);
+    setFavoritePairs(preferences.favoritePairs);
+  }, [preferences.disabledRoutes, preferences.favoritePairs]);
+
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, []);
+
+  const persistRoutes = (nextRoutes: string[]) => {
+    setDisabledRoutes(nextRoutes);
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      void updatePreferences({ disabledRoutes: nextRoutes });
+    }, 300);
+  };
+
+  const handleToggleRoute = (routeKey: string) => {
+    const set = new Set(disabledRoutes);
+    if (set.has(routeKey)) {
+      set.delete(routeKey);
+    } else {
+      set.add(routeKey);
+    }
+    persistRoutes(Array.from(set));
+  };
+
+  const handleClearAll = () => persistRoutes([...ALL_DIRECTED_ROUTES]);
+  const handleSelectAll = () => persistRoutes([]);
+
+  const handleToggleFavorite = (pair: string) => {
+    const upper = pair.toUpperCase();
+    const set = new Set(favoritePairs.map((p) => p.toUpperCase()));
+    if (set.has(upper)) {
+      set.delete(upper);
+    } else {
+      set.add(upper);
+    }
+    const next = Array.from(set);
+    setFavoritePairs(next);
+    void updatePreferences({ favoritePairs: next });
+  };
+
+  const handleSortChange = (col: TableSortBy) => {
+    if (sortBy === col) {
+      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortBy(col);
+      setSortDir('desc');
+    }
+  };
+
+  const activeRouteKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const opp of opportunities) {
+      keys.add(`${opp.buyExchange}:${opp.sellExchange}`);
+    }
+    return keys;
+  }, [opportunities]);
+
+  const { filteredItems, kpis, bestPair } = useMemo(() => {
+    const disabledSet = new Set(disabledRoutes);
+    const favSet = new Set(favoritePairs.map((p) => p.toUpperCase()));
+    const searchUpper = search.trim().toUpperCase();
+
+    const minLiq = (o: (typeof opportunities)[number]) => {
+      if (o.liquidityBuyUsd === null && o.liquiditySellUsd === null) return 0;
+      if (o.liquidityBuyUsd === null) return o.liquiditySellUsd ?? 0;
+      if (o.liquiditySellUsd === null) return o.liquidityBuyUsd ?? 0;
+      return Math.min(o.liquidityBuyUsd, o.liquiditySellUsd);
+    };
+
+    const filtered = opportunities.filter((opp) => {
+      if (hiddenIds.has(opp.id)) return false;
+      if (disabledSet.has(`${opp.buyExchange}:${opp.sellExchange}`)) return false;
+      if (searchUpper && !opp.pair.toUpperCase().includes(searchUpper)) return false;
+      if (spreadMin > 0 && opp.netSpreadPct < spreadMin) return false;
+      if (volumeMin > 0 && minLiq(opp) < volumeMin) return false;
+      if (networkMatch && !opp.executable) return false;
+      if (onlyFavorites && !favSet.has(opp.pair.toUpperCase())) return false;
+      return true;
+    });
+
+    const factor = sortDir === 'asc' ? 1 : -1;
+    const sorted = [...filtered].sort((a, b) => {
+      const getVal = (o: typeof a) => {
+        switch (sortBy) {
+          case 'grossSpreadPct':
+            return o.grossSpreadPct;
+          case 'netProfitUsd':
+            return o.netProfitUsd;
+          case 'liquidity':
+            return minLiq(o);
+          case 'updatedAtMs':
+            return o.updatedAtMs;
+          default:
+            return o.netSpreadPct;
+        }
+      };
+      const diff = (getVal(a) - getVal(b)) * factor;
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    });
+
+    const validDisabledCount = disabledRoutes.filter((k) => {
+      const [b, s] = k.split(':');
+      return (
+        b &&
+        s &&
+        b !== s &&
+        (EXCHANGE_IDS as readonly string[]).includes(b) &&
+        (EXCHANGE_IDS as readonly string[]).includes(s)
+      );
+    }).length;
+
+    const bestOpp = sorted.reduce<(typeof sorted)[number] | null>(
+      (best, cur) => (!best || cur.grossSpreadPct > best.grossSpreadPct ? cur : best),
+      null,
+    );
+
+    return {
+      filteredItems: sorted,
+      bestPair: bestOpp?.pair ?? null,
+      kpis: {
+        totalOpportunities: sorted.length,
+        netProfitableCount: sorted.filter((o) => o.netProfitUsd > 0 && o.executable).length,
+        bestSpread: bestOpp?.grossSpreadPct ?? 0,
+        totalLiquidityUsd: sorted.reduce((sum, o) => sum + minLiq(o), 0),
+        activeRoutes: Math.max(0, ALL_DIRECTED_ROUTES.length - validDisabledCount),
+        totalRoutes: ALL_DIRECTED_ROUTES.length,
+      },
+    };
+  }, [
+    opportunities,
+    disabledRoutes,
+    favoritePairs,
+    search,
+    spreadMin,
+    volumeMin,
+    networkMatch,
+    onlyFavorites,
+    sortBy,
+    sortDir,
+    hiddenIds,
+  ]);
+
+  const statusDotClass =
+    status === 'live'
+      ? 'bg-emerald-400'
+      : status === 'connecting'
+        ? 'bg-amber-400 animate-pulse'
+        : 'bg-rose-500';
+  const statusText =
+    status === 'live'
+      ? t('dashboard.live')
+      : status === 'connecting'
+        ? t('dashboard.connecting')
+        : t('dashboard.disconnected');
+
+  return (
+    <AppShell>
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span
+              data-testid="sse-status-dot"
+              className={`h-2.5 w-2.5 rounded-full ${statusDotClass}`}
+              title={statusText}
+            />
+            <h1 className="text-lg font-bold tracking-tight">{t('dashboard.title')}</h1>
+            <span className="text-xs text-[var(--text-muted)]">
+              · {statusText} · {t('dashboard.lastUpdate', { time: formatTimeHms(lastUpdatedMs) })}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div
+              data-testid="fx-usdt-brl"
+              className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)]"
+            >
+              {t('dashboard.usdtBrl')}{' '}
+              <span className="font-mono font-bold text-[var(--text-primary)]">
+                {fxData?.rate ? `R$ ${fxData.rate.toFixed(2)}` : '—'}
+              </span>
+            </div>
+            <button
+              type="button"
+              data-testid="manual-refresh"
+              onClick={() => void refetch()}
+              aria-label={t('dashboard.refreshNow')}
+              title={t('dashboard.refreshNow')}
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <KpiSummaryRow kpis={kpis} bestPair={bestPair} />
+
+        <RouteMatrix10x10
+          disabledRoutes={disabledRoutes}
+          activeRouteKeys={activeRouteKeys}
+          onToggleRoute={handleToggleRoute}
+          onClearAll={handleClearAll}
+          onSelectAll={handleSelectAll}
+        />
+
+        <OpportunityFiltersBar
+          search={search}
+          onSearchChange={setSearch}
+          spreadMin={spreadMin}
+          onSpreadMinChange={setSpreadMin}
+          volumeMin={volumeMin}
+          onVolumeMinChange={setVolumeMin}
+          networkMatch={networkMatch}
+          onNetworkMatchChange={setNetworkMatch}
+          onlyFavorites={onlyFavorites}
+          onOnlyFavoritesChange={setOnlyFavorites}
+        />
+
+        <OpportunitiesTable
+          items={filteredItems}
+          favoritePairs={favoritePairs}
+          newIds={newIds}
+          sortBy={sortBy}
+          sortDir={sortDir}
+          onSortChange={handleSortChange}
+          onToggleFavorite={handleToggleFavorite}
+          onHideRow={(id) => setHiddenIds((prev) => new Set(prev).add(id))}
+        />
+      </div>
+    </AppShell>
+  );
+}

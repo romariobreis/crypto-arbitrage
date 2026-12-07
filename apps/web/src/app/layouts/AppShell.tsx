@@ -1,0 +1,192 @@
+import { type ReactNode, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
+import { Activity, LogOut, Moon, Sun } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../features/auth/AuthContext.js';
+import { apiClient } from '../../shared/api/client.js';
+import { setAppLocale, type SupportedLocale } from '../../shared/i18n/index.js';
+import { useTheme } from '../../shared/theme/useTheme.js';
+import { EXCHANGE_LABELS } from '../../shared/utils/formatters.js';
+
+interface AppShellProps {
+  children: ReactNode;
+  breadcrumbTail?: string;
+}
+
+export function AppShell({ children, breadcrumbTail }: AppShellProps) {
+  const { t, i18n } = useTranslation();
+  const { user, logout, updatePreferences } = useAuth();
+  const { theme, toggleTheme } = useTheme();
+  const [healthOpen, setHealthOpen] = useState(false);
+
+  const { data: healthData } = useQuery({
+    queryKey: ['exchange-health'],
+    queryFn: () => apiClient.getExchangesHealth(),
+    refetchInterval: 15_000,
+    enabled: Boolean(user),
+  });
+
+  const exchanges = healthData?.exchanges ?? [];
+  const degradedCount = exchanges.filter((e) => e.status !== 'healthy').length;
+
+  const handleToggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    toggleTheme();
+    void updatePreferences({ theme: next });
+  };
+
+  const handleLocaleChange = (nextLocale: SupportedLocale) => {
+    setAppLocale(nextLocale);
+    void updatePreferences({ locale: nextLocale });
+  };
+
+  const currentLocale = (i18n.language === 'en' ? 'en' : 'pt-BR') as SupportedLocale;
+
+  return (
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]/95 backdrop-blur">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link
+              to="/"
+              className="flex items-center gap-2 font-bold text-sm tracking-tight text-[var(--text-primary)] shrink-0"
+            >
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white text-xs font-extrabold">
+                SX
+              </span>
+              <span className="hidden sm:inline">{t('brand.name')}</span>
+            </Link>
+            <nav
+              aria-label="Breadcrumb"
+              className="hidden md:flex items-center gap-1.5 text-xs text-[var(--text-muted)] truncate"
+            >
+              <span>/</span>
+              <span>{t('nav.dashboard')}</span>
+              <span>/</span>
+              <span>{t('nav.arbitrage')}</span>
+              <span>/</span>
+              <span className="text-[var(--text-secondary)] font-medium">
+                {breadcrumbTail ?? t('nav.spotSpot')}
+              </span>
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              data-testid="locale-toggle"
+              aria-label="Language"
+              value={currentLocale}
+              onChange={(e) => handleLocaleChange(e.target.value as SupportedLocale)}
+              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-indigo-500"
+            >
+              <option value="pt-BR">{t('nav.languagePtBr')}</option>
+              <option value="en">{t('nav.languageEn')}</option>
+            </select>
+
+            <button
+              type="button"
+              data-testid="theme-toggle"
+              onClick={handleToggleTheme}
+              aria-label={theme === 'dark' ? t('nav.themeLight') : t('nav.themeDark')}
+              title={theme === 'dark' ? t('nav.themeLight') : t('nav.themeDark')}
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="exchange-health-trigger"
+                onClick={() => setHealthOpen((prev) => !prev)}
+                aria-expanded={healthOpen}
+                aria-label={t('nav.exchangesHealth')}
+                className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <Activity
+                  className={`w-3.5 h-3.5 ${degradedCount > 0 ? 'text-amber-400' : 'text-emerald-400'}`}
+                />
+                <span className="hidden sm:inline">
+                  {exchanges.length > 0
+                    ? `${exchanges.length - degradedCount}/${exchanges.length}`
+                    : '10/10'}
+                </span>
+              </button>
+
+              {healthOpen && (
+                <div
+                  role="dialog"
+                  aria-label={t('health.title')}
+                  className="absolute right-0 mt-2 w-72 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-3 shadow-2xl z-40"
+                >
+                  <div className="text-xs font-semibold text-[var(--text-primary)] mb-2">
+                    {t('health.title')}
+                  </div>
+                  {exchanges.length === 0 ? (
+                    <p className="text-xs text-[var(--text-muted)] py-2">{t('health.noData')}</p>
+                  ) : (
+                    <ul className="space-y-1.5 max-h-72 overflow-y-auto">
+                      {exchanges.map((ex) => {
+                        const statusColor =
+                          ex.status === 'healthy'
+                            ? 'bg-emerald-400'
+                            : ex.status === 'degraded'
+                              ? 'bg-amber-400'
+                              : 'bg-rose-500';
+                        const sourceLabel =
+                          ex.activeSource === 'ws_direct'
+                            ? t('health.wsDirect')
+                            : ex.activeSource === 'ccxt_rest_fallback'
+                              ? t('health.ccxtFallback')
+                              : ex.activeSource === 'direct_rest_fallback'
+                                ? t('health.directRest')
+                                : t('health.mock');
+
+                        return (
+                          <li
+                            key={ex.exchange}
+                            className="flex items-center justify-between text-xs py-1 px-2 rounded-md bg-[var(--bg-elevated)]"
+                          >
+                            <span className="flex items-center gap-2 font-medium">
+                              <span className={`h-2 w-2 rounded-full ${statusColor}`} />
+                              {EXCHANGE_LABELS[ex.exchange]}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                              {sourceLabel}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {user && (
+              <div className="flex items-center gap-2 pl-2 border-l border-[var(--border-subtle)]">
+                <span className="hidden lg:inline text-xs font-medium text-[var(--text-secondary)] max-w-[140px] truncate">
+                  {user.name}
+                </span>
+                <button
+                  type="button"
+                  data-testid="logout-button"
+                  onClick={() => void logout()}
+                  aria-label={t('nav.logout')}
+                  title={t('nav.logout')}
+                  className="h-8 inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-rose-400 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{t('nav.logout')}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-[1440px] mx-auto px-4 sm:px-6 py-5">{children}</main>
+    </div>
+  );
+}
