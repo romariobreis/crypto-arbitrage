@@ -97,6 +97,43 @@ importers:
         specifier: ^2.1.9
         version: 2.1.9(@types/node@22.20.7)
 
+  apps/arbitrage-engine:
+    dependencies:
+      '@arb/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@arb/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@arb/database':
+        specifier: workspace:*
+        version: link:../../packages/database
+      '@arb/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+      ccxt:
+        specifier: ^4.4.65
+        version: 4.5.96
+      ioredis:
+        specifier: ^5.6.0
+        version: 5.11.1
+      undici:
+        specifier: ^7.8.0
+        version: 7.30.5
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
+    devDependencies:
+      '@vitest/coverage-v8':
+        specifier: ^2.1.9
+        version: 2.1.9(vitest@2.1.9(@types/node@22.20.7))
+      tsx:
+        specifier: ^4.19.3
+        version: 4.23.15
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@22.20.7)
+
   apps/ingestion:
     dependencies:
       '@arb/config':

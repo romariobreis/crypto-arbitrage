@@ -1,0 +1,30 @@
+{
+  "name": "@arb/arbitrage-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch src/main.ts",
+    "lint": "eslint src",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@arb/config": "workspace:*",
+    "@arb/contracts": "workspace:*",
+    "@arb/database": "workspace:*",
+    "@arb/domain": "workspace:*",
+    "ccxt": "^4.4.65",
+    "ioredis": "^5.6.0",
+    "undici": "^7.8.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^2.1.9",
+    "tsx": "^4.19.3",
+    "vitest": "^2.1.9"
+  }
+}
