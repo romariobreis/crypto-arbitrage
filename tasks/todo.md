@@ -351,13 +351,13 @@ Plan: [plan.md](./plan.md)
 ### Task 18: Implement `GET /v1/arbitrage` (filters + 5 KPIs), `GET /v1/arbitrage/:id` (on-demand depth) & 10-exchange URL builder
 **Description:** Build `apps/api/src/modules/arbitrage/` with `GET /v1/arbitrage` (filtering by `disabledRoutes`, `search`, `spreadMin`, `volumeMin`, `networkMatch`, `onlyFavorites`, sorting, and 5 KPI summaries), `GET /v1/arbitrage/:id` (guaranteed on-demand `depth` calculation, `404` if missing), and `ExchangeUrlBuilderService` generating direct Spot trade URLs for all 10 exchanges.
 **Acceptance criteria:**
-- [ ] All query filters combine with AND logic and KPIs reflect filtered/active routes (`N / 90`).
-- [ ] `ExchangeUrlBuilderService` generates valid trade URLs for all 10 exchanges.
-- [ ] `GET /v1/arbitrage/:id` returns `404` when ID is absent and always attempts `depth` enrichment.
+- [x] All query filters combine with AND logic and KPIs reflect filtered/active routes (`N / 90`).
+- [x] `ExchangeUrlBuilderService` generates valid trade URLs for all 10 exchanges.
+- [x] `GET /v1/arbitrage/:id` returns `404` when ID is absent and always attempts `depth` enrichment.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/api test -- arbitrage`
-- [ ] Build succeeds: `pnpm --filter @arb/api build typecheck`
-- [ ] Manual check: Verify `app.inject()` tests with JWT auth guard.
+- [x] Tests pass: `pnpm --filter @arb/api test -- arbitrage`
+- [x] Build succeeds: `pnpm --filter @arb/api build typecheck`
+- [x] Manual check: Verify `app.inject()` tests with JWT auth guard.
 **Dependencies:** Task 8, Task 17
 **Files likely touched:**
 - `apps/api/src/modules/arbitrage/domain/services/opportunity-filter.service.ts`
@@ -370,12 +370,12 @@ Plan: [plan.md](./plan.md)
 ### Task 19: Implement `GET /v1/arbitrage/stream` (SSE live updates, initial snapshot, 15s heartbeat, `X-Accel-Buffering: no`)
 **Description:** Add SSE endpoint `GET /v1/arbitrage/stream` in `ArbitrageController` emitting initial snapshot on connect, live updates from Redis `arb:opportunities`, 15s heartbeat comments, proper `X-Accel-Buffering: no` headers, per-user concurrent stream cap (5), and clean Redis listener cleanup on `close`.
 **Acceptance criteria:**
-- [ ] SSE response sets `Content-Type: text/event-stream`, `Cache-Control: no-cache`, and `X-Accel-Buffering: no`.
-- [ ] Disconnecting the client immediately unsubscribes and releases resources without leaks.
+- [x] SSE response sets `Content-Type: text/event-stream`, `Cache-Control: no-cache`, and `X-Accel-Buffering: no`.
+- [x] Disconnecting the client immediately unsubscribes and releases resources without leaks.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/api test -- sse`
-- [ ] Build succeeds: `pnpm --filter @arb/api build typecheck`
-- [ ] Manual check: `curl -N` receives initial event and heartbeat.
+- [x] Tests pass: `pnpm --filter @arb/api test -- sse`
+- [x] Build succeeds: `pnpm --filter @arb/api build typecheck`
+- [x] Manual check: `curl -N` receives initial event and heartbeat.
 **Dependencies:** Task 18
 **Files likely touched:**
 - `apps/api/src/modules/arbitrage/infra/redis/redis-opportunity.adapter.ts`
@@ -386,12 +386,12 @@ Plan: [plan.md](./plan.md)
 ### Task 20: Implement `GET /v1/book`, `POST /v1/calculator/simulate`, `GET /v1/health/exchanges` & `GET /v1/fx/usdt-brl`
 **Description:** Implement the remaining API Gateway endpoints: `GET /v1/book` (4m Redis cache), `POST /v1/calculator/simulate` (exact investment breakdown), `GET /v1/health/exchanges` (reading `arb:health:*`), and `GET /v1/fx/usdt-brl`.
 **Acceptance criteria:**
-- [ ] `POST /v1/calculator/simulate` returns exact `buyQty`, fees, `grossProfitUsd`, `netProfitUsd`, `netProfitPct`, and `executable`.
-- [ ] `GET /v1/health/exchanges` returns health status and active source for all 10 exchanges.
+- [x] `POST /v1/calculator/simulate` returns exact `buyQty`, fees, `grossProfitUsd`, `netProfitUsd`, `netProfitPct`, and `executable`.
+- [x] `GET /v1/health/exchanges` returns health status and active source for all 10 exchanges.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/api test -- --coverage`
-- [ ] Build succeeds: `pnpm --filter @arb/api build typecheck lint`
-- [ ] Manual check: Coverage in `apps/api/src/modules/arbitrage/` ≥ 85%.
+- [x] Tests pass: `pnpm --filter @arb/api test -- --coverage`
+- [x] Build succeeds: `pnpm --filter @arb/api build typecheck lint`
+- [x] Manual check: Coverage in `apps/api/src/modules/arbitrage/` ≥ 85%.
 **Dependencies:** Task 18
 **Files likely touched:**
 - `apps/api/src/modules/arbitrage/application/simulate-profit.use-case.ts`
@@ -401,8 +401,8 @@ Plan: [plan.md](./plan.md)
 **Estimated scope:** Medium (4 files)
 
 ### Checkpoint 6: After Tasks 18–20 (API Gateway)
-- [ ] All REST + SSE integration tests pass (coverage ≥ 85%)
-- [ ] All endpoints protected by JWT Guard (except `/v1/health` and `/v1/auth/*`)
+- [x] All REST + SSE integration tests pass (coverage ≥ 85%)
+- [x] All endpoints protected by JWT Guard (except `/v1/health` and `/v1/auth/*`)
 
 ---
 

@@ -33,11 +33,17 @@ export class JwtAuthGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const authHeader = request.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Missing bearer token');
+    let token: string | undefined;
+
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice('Bearer '.length).trim();
+    } else if (request.url.startsWith('/v1/arbitrage/stream')) {
+      const query = request.query as Record<string, unknown> | undefined;
+      if (query && typeof query['token'] === 'string') {
+        token = query['token'].trim();
+      }
     }
 
-    const token = authHeader.slice('Bearer '.length).trim();
     if (!token) {
       throw new UnauthorizedException('Missing bearer token');
     }

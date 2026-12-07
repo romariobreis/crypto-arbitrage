@@ -35,7 +35,7 @@ export class ZodValidationPipe implements PipeTransform {
   constructor(private readonly schema?: ZodTypeAny) {}
 
   transform(value: unknown, metadata: ArgumentMetadata): unknown {
-    if (this.schema && metadata.type !== 'body') {
+    if (this.schema && metadata.type !== 'body' && metadata.type !== 'query') {
       return value;
     }
 
