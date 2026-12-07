@@ -1,0 +1,22 @@
+import { loadEnv } from '@arb/config';
+import { z } from 'zod';
+
+export const ApiEnvSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+  DATABASE_URL: z.string().min(1),
+  REDIS_URL: z.string().min(1),
+  JWT_SECRET: z.string().min(32),
+  JWT_REFRESH_SECRET: z.string().min(32).optional(),
+  GOOGLE_CLIENT_ID: z.string().default(''),
+  GOOGLE_CLIENT_SECRET: z.string().default(''),
+  GOOGLE_CALLBACK_URL: z.string().default('http://localhost:3000/v1/auth/google/callback'),
+  CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  FRONTEND_URL: z.string().default('http://localhost:5173'),
+});
+
+export type ApiEnv = z.infer<typeof ApiEnvSchema>;
+
+export function loadApiEnv(rawEnv: Record<string, string | undefined> = process.env): ApiEnv {
+  return loadEnv(ApiEnvSchema, rawEnv);
+}

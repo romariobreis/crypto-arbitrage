@@ -1,0 +1,376 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import fastifyCookie from '@fastify/cookie';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AppModule } from '../../../app.module.js';
+import { PrismaService } from '../../../common/database/prisma.service.js';
+import { GoogleOAuthService } from '../infra/http/google-oauth.service.js';
+
+function extractCookie(
+  setCookieHeader: string | string[] | undefined,
+  name: string,
+): { value: string; raw: string } | null {
+  if (!setCookieHeader) {
+    return null;
+  }
+  const cookies = Array.isArray(setCookieHeader) ? setCookieHeader : [setCookieHeader];
+  for (const raw of cookies) {
+    const [pair] = raw.split(';');
+    if (!pair) continue;
+    const eqIndex = pair.indexOf('=');
+    if (eqIndex === -1) continue;
+    const key = pair.slice(0, eqIndex).trim();
+    const val = pair.slice(eqIndex + 1).trim();
+    if (key === name) {
+      return { value: val, raw };
+    }
+  }
+  return null;
+}
+
+describe('Identity HTTP + Prisma Integration', () => {
+  let app: NestFastifyApplication;
+  let prisma: PrismaService;
+  const runId = randomUUID().slice(0, 8);
+  const testEmails: string[] = [];
+
+  const mockGoogleProfile = {
+    googleId: `google-${runId}`,
+    email: `google-${runId}@example.com`,
+    emailVerified: true,
+    name: 'Google Integration User',
+    avatarUrl: 'https://example.com/google.png',
+  };
+
+  beforeAll(async () => {
+    process.env['DATABASE_URL'] ??=
+      'postgresql://arb:arb@localhost:5433/crypto_arbitrage?schema=public';
+    process.env['REDIS_URL'] ??= 'redis://localhost:6379';
+    process.env['JWT_SECRET'] ??= 'test-jwt-secret-min-32-characters-long';
+    process.env['FRONTEND_URL'] = 'http://localhost:5173';
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(GoogleOAuthService)
+      .useValue({
+        buildAuthorizationUrl: (state: string) =>
+          `https://accounts.google.com/o/oauth2/v2/auth?state=${state}`,
+        exchangeCodeForProfile: async () => mockGoogleProfile,
+      })
+      .compile();
+
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    await app.register(fastifyCookie);
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+
+    prisma = app.get(PrismaService);
+    testEmails.push(mockGoogleProfile.email);
+  });
+
+  afterAll(async () => {
+    if (prisma && testEmails.length > 0) {
+      await prisma.user.deleteMany({
+        where: { email: { in: testEmails } },
+      });
+    }
+    await app.close();
+  });
+
+  it('registers, logs in, reads /me, rotates refresh token, and revokes family on reuse', async () => {
+    const email = `user-${runId}@example.com`;
+    testEmails.push(email);
+
+    // 1. Validation error on invalid register payload
+    const badReg = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: { email: 'not-an-email', name: 'A', password: '123' },
+    });
+    expect(badReg.statusCode).toBe(400);
+
+    // 2. Register user
+    const regRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: {
+        email,
+        name: 'Test Trader',
+        password: 'super-secret-password',
+      },
+    });
+    expect(regRes.statusCode).toBe(201);
+    const regBody = regRes.json<{
+      user: Record<string, unknown>;
+      accessToken: string;
+    }>();
+    expect(regBody.user['email']).toBe(email);
+    expect(regBody.user['passwordHash']).toBeUndefined();
+    expect((regBody as Record<string, unknown>)['refreshToken']).toBeUndefined();
+    expect(regBody.accessToken).toBeTruthy();
+
+    const regCookie = extractCookie(regRes.headers['set-cookie'], 'refreshToken');
+    expect(regCookie).not.toBeNull();
+    expect(regCookie?.raw).toContain('HttpOnly');
+
+    // 3. Duplicate email -> 409
+    const dupRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: {
+        email,
+        name: 'Test Trader',
+        password: 'super-secret-password',
+      },
+    });
+    expect(dupRes.statusCode).toBe(409);
+
+    // 4. Login with wrong password -> 401
+    const badLogin = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      payload: { email, password: 'wrong-password' },
+    });
+    expect(badLogin.statusCode).toBe(401);
+
+    // 5. Login with valid password -> 200
+    const loginRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      payload: { email, password: 'super-secret-password' },
+    });
+    expect(loginRes.statusCode).toBe(200);
+    const loginBody = loginRes.json<{ accessToken: string }>();
+    const initialRefreshCookie = extractCookie(loginRes.headers['set-cookie'], 'refreshToken');
+    expect(initialRefreshCookie?.value).toBeTruthy();
+
+    // 6. GET /v1/auth/me without token -> 401, invalid token -> 401, valid token -> 200
+    const meUnauth = await app.inject({ method: 'GET', url: '/v1/auth/me' });
+    expect(meUnauth.statusCode).toBe(401);
+
+    const meInvalid = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/me',
+      headers: { authorization: 'Bearer invalid.jwt.token' },
+    });
+    expect(meInvalid.statusCode).toBe(401);
+
+    const meEmpty = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/me',
+      headers: { authorization: 'Bearer   ' },
+    });
+    expect(meEmpty.statusCode).toBe(401);
+
+    const meRes = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/me',
+      headers: { authorization: `Bearer ${loginBody.accessToken}` },
+    });
+    expect(meRes.statusCode).toBe(200);
+    expect(meRes.json<{ user: { email: string } }>().user.email).toBe(email);
+
+    // 7. Refresh without cookie -> 401
+    const noCookieRefresh = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+    });
+    expect(noCookieRefresh.statusCode).toBe(401);
+
+    // 8. Refresh rotation
+    const refreshRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      cookies: { refreshToken: initialRefreshCookie!.value },
+    });
+    expect(refreshRes.statusCode).toBe(200);
+    const rotatedCookie = extractCookie(refreshRes.headers['set-cookie'], 'refreshToken');
+    expect(rotatedCookie?.value).toBeTruthy();
+    expect(rotatedCookie?.value).not.toBe(initialRefreshCookie!.value);
+
+    // 9. Reuse detection: replaying the already-rotated initial token revokes the family
+    const reuseRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      cookies: { refreshToken: initialRefreshCookie!.value },
+    });
+    expect(reuseRes.statusCode).toBe(401);
+
+    // The rotated token from the same family must now also fail with 401
+    const compromisedRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      cookies: { refreshToken: rotatedCookie!.value },
+    });
+    expect(compromisedRes.statusCode).toBe(401);
+  });
+
+  it('handles logout and revokes refresh token', async () => {
+    const email = `logout-${runId}@example.com`;
+    testEmails.push(email);
+
+    const regRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: { email, name: 'Logout User', password: 'password1234' },
+    });
+    const { accessToken } = regRes.json<{ accessToken: string }>();
+    const cookie = extractCookie(regRes.headers['set-cookie'], 'refreshToken');
+
+    const logoutRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/logout',
+      headers: { authorization: `Bearer ${accessToken}` },
+      cookies: { refreshToken: cookie!.value },
+    });
+    expect(logoutRes.statusCode).toBe(204);
+
+    const refreshAfterLogout = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      cookies: { refreshToken: cookie!.value },
+    });
+    expect(refreshAfterLogout.statusCode).toBe(401);
+  });
+
+  it('completes Google OAuth2 flow and sets HttpOnly refresh cookie', async () => {
+    const startRes = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/google',
+    });
+    expect(startRes.statusCode).toBe(302);
+    const stateCookie = extractCookie(startRes.headers['set-cookie'], 'oauth_state');
+    expect(stateCookie?.value).toBeTruthy();
+
+    // Mismatched state -> 400
+    const badCallback = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/google/callback?code=abc&state=wrong-state',
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(badCallback.statusCode).toBe(400);
+
+    // Valid callback -> 302 to frontend with refreshToken cookie
+    const callbackRes = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/google/callback?code=valid-code&state=${stateCookie!.value}`,
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(callbackRes.statusCode).toBe(302);
+    expect(callbackRes.headers['location']).toBe('http://localhost:5173/auth/callback');
+    const refreshCookie = extractCookie(callbackRes.headers['set-cookie'], 'refreshToken');
+    expect(refreshCookie?.value).toBeTruthy();
+    expect(refreshCookie?.raw).toContain('HttpOnly');
+
+    // Second Google login hits findByGoogleId
+    const secondStart = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/google',
+    });
+    const secondState = extractCookie(secondStart.headers['set-cookie'], 'oauth_state');
+    const secondCallback = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/google/callback?code=valid-code&state=${secondState!.value}`,
+      cookies: { oauth_state: secondState!.value },
+    });
+    expect(secondCallback.statusCode).toBe(302);
+  });
+
+  it('reads and partially updates user preferences in PostgreSQL', async () => {
+    const email = `prefs-${runId}@example.com`;
+    testEmails.push(email);
+
+    const regRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: { email, name: 'Prefs User', password: 'password1234' },
+    });
+    const { accessToken } = regRes.json<{ accessToken: string }>();
+
+    // Unauthenticated -> 401
+    const unauth = await app.inject({
+      method: 'GET',
+      url: '/v1/users/me/preferences',
+    });
+    expect(unauth.statusCode).toBe(401);
+
+    // Default preferences
+    const getRes = await app.inject({
+      method: 'GET',
+      url: '/v1/users/me/preferences',
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(getRes.statusCode).toBe(200);
+    expect(getRes.json()).toMatchObject({
+      theme: 'dark',
+      locale: 'pt-BR',
+      disabledRoutes: [],
+      favoritePairs: [],
+    });
+
+    // Invalid payload -> 400
+    const invalidPatch = await app.inject({
+      method: 'PATCH',
+      url: '/v1/users/me/preferences',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: {
+        theme: 'neon',
+        disabledRoutes: ['invalid-route'],
+        favoritePairs: ['btc_usdt'],
+      },
+    });
+    expect(invalidPatch.statusCode).toBe(400);
+
+    // Valid partial update
+    const patchRes = await app.inject({
+      method: 'PATCH',
+      url: '/v1/users/me/preferences',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: {
+        theme: 'light',
+        locale: 'en',
+        disabledRoutes: ['binance:okx', 'kraken:mexc'],
+        favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+      },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    expect(patchRes.json()).toMatchObject({
+      theme: 'light',
+      locale: 'en',
+      disabledRoutes: ['binance:okx', 'kraken:mexc'],
+      favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+    });
+
+    // Verify persisted on subsequent GET
+    const getAfter = await app.inject({
+      method: 'GET',
+      url: '/v1/users/me/preferences',
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(getAfter.statusCode).toBe(200);
+    expect(getAfter.json()).toMatchObject({
+      theme: 'light',
+      locale: 'en',
+      disabledRoutes: ['binance:okx', 'kraken:mexc'],
+      favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+    });
+
+    // Partial update with only one field leaves others intact
+    const singlePatch = await app.inject({
+      method: 'PATCH',
+      url: '/v1/users/me/preferences',
+      headers: { authorization: `Bearer ${accessToken}` },
+      payload: { theme: 'dark' },
+    });
+    expect(singlePatch.statusCode).toBe(200);
+    expect(singlePatch.json()).toMatchObject({
+      theme: 'dark',
+      locale: 'en',
+      disabledRoutes: ['binance:okx', 'kraken:mexc'],
+      favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+    });
+  });
+});
