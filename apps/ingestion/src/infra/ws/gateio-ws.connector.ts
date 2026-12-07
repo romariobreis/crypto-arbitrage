@@ -63,11 +63,12 @@ export class GateioWsConnector extends BaseWsConnector {
     }
 
     const res = msg.result as GateioTickerResult;
-    const rawSymbol = typeof res.currency_pair === 'string'
-      ? res.currency_pair
-      : typeof res.s === 'string'
-        ? res.s
-        : null;
+    const rawSymbol =
+      typeof res.currency_pair === 'string'
+        ? res.currency_pair
+        : typeof res.s === 'string'
+          ? res.s
+          : null;
 
     if (!rawSymbol) {
       return [];

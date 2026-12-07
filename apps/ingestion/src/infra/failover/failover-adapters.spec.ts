@@ -59,39 +59,109 @@ describe('REST Failover Adapters', () => {
     const restPayloads = [
       [
         'binance',
-        [{ symbol: 'BTCUSDT', bidPrice: '95000', askPrice: '95001', bidQty: '1', askQty: '2', quoteVolume: '500000000' }],
+        [
+          {
+            symbol: 'BTCUSDT',
+            bidPrice: '95000',
+            askPrice: '95001',
+            bidQty: '1',
+            askQty: '2',
+            quoteVolume: '500000000',
+          },
+        ],
       ],
       [
         'okx',
-        { data: [{ instId: 'BTC-USDT', bidPx: '95000', askPx: '95001', bidSz: '1', askSz: '2', volCcy24h: '500000000' }] },
+        {
+          data: [
+            {
+              instId: 'BTC-USDT',
+              bidPx: '95000',
+              askPx: '95001',
+              bidSz: '1',
+              askSz: '2',
+              volCcy24h: '500000000',
+            },
+          ],
+        },
       ],
       [
         'bybit',
-        { result: { list: [{ symbol: 'BTCUSDT', bid1Price: '95000', ask1Price: '95001', bid1Size: '1', ask1Size: '2', turnover24h: '500000000' }] } },
+        {
+          result: {
+            list: [
+              {
+                symbol: 'BTCUSDT',
+                bid1Price: '95000',
+                ask1Price: '95001',
+                bid1Size: '1',
+                ask1Size: '2',
+                turnover24h: '500000000',
+              },
+            ],
+          },
+        },
       ],
       [
         'gateio',
-        [{ currency_pair: 'BTC_USDT', highest_bid: '95000', lowest_ask: '95001', quote_volume: '500000000' }],
+        [
+          {
+            currency_pair: 'BTC_USDT',
+            highest_bid: '95000',
+            lowest_ask: '95001',
+            quote_volume: '500000000',
+          },
+        ],
       ],
-      [
-        'coinbase',
-        { products: [{ product_id: 'BTC-USD', price: '95000', volume_24h: '5000' }] },
-      ],
+      ['coinbase', { products: [{ product_id: 'BTC-USD', price: '95000', volume_24h: '5000' }] }],
       [
         'bitget',
-        { data: [{ symbol: 'BTCUSDT', bidPr: '95000', askPr: '95001', bidSz: '1', askSz: '2', quoteVolume: '500000000' }] },
+        {
+          data: [
+            {
+              symbol: 'BTCUSDT',
+              bidPr: '95000',
+              askPr: '95001',
+              bidSz: '1',
+              askSz: '2',
+              quoteVolume: '500000000',
+            },
+          ],
+        },
       ],
       [
         'kraken',
-        { result: { XXBTZUSD: { b: ['95000', '1'], a: ['95001', '2'], v: ['100', '5000'], p: ['94900', '94950'] } } },
+        {
+          result: {
+            XXBTZUSD: {
+              b: ['95000', '1'],
+              a: ['95001', '2'],
+              v: ['100', '5000'],
+              p: ['94900', '94950'],
+            },
+          },
+        },
       ],
       [
         'kucoin',
-        { data: { ticker: [{ symbol: 'BTC-USDT', buy: '95000', sell: '95001', volValue: '500000000' }] } },
+        {
+          data: {
+            ticker: [{ symbol: 'BTC-USDT', buy: '95000', sell: '95001', volValue: '500000000' }],
+          },
+        },
       ],
       [
         'mexc',
-        [{ symbol: 'BTCUSDT', bidPrice: '95000', askPrice: '95001', bidQty: '1', askQty: '2', quoteVolume: '500000000' }],
+        [
+          {
+            symbol: 'BTCUSDT',
+            bidPrice: '95000',
+            askPrice: '95001',
+            bidQty: '1',
+            askQty: '2',
+            quoteVolume: '500000000',
+          },
+        ],
       ],
       [
         'cryptocom',

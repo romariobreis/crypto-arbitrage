@@ -91,7 +91,12 @@ export class KucoinWsConnector extends BaseWsConnector {
       return [];
     }
     const msg = raw as KucoinWsMessage;
-    if (msg.type !== 'message' || typeof msg.subject !== 'string' || !msg.data || typeof msg.data !== 'object') {
+    if (
+      msg.type !== 'message' ||
+      typeof msg.subject !== 'string' ||
+      !msg.data ||
+      typeof msg.data !== 'object'
+    ) {
       return [];
     }
 

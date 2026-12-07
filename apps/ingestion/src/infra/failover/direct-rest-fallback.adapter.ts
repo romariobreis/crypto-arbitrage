@@ -80,16 +80,21 @@ export class DirectRestFallbackAdapter implements RestFallbackPort {
           volume24hUsd: item['quoteVolume'],
         }));
       case 'okx':
-        return this.parseArrayTickers((payload as Record<string, unknown>)['data'], nowMs, (item) => ({
-          rawSymbol: item['instId'],
-          bid: item['bidPx'],
-          ask: item['askPx'],
-          bidQty: item['bidSz'],
-          askQty: item['askSz'],
-          volume24hUsd: item['volCcy24h'],
-        }));
+        return this.parseArrayTickers(
+          (payload as Record<string, unknown>)['data'],
+          nowMs,
+          (item) => ({
+            rawSymbol: item['instId'],
+            bid: item['bidPx'],
+            ask: item['askPx'],
+            bidQty: item['bidSz'],
+            askQty: item['askSz'],
+            volume24hUsd: item['volCcy24h'],
+          }),
+        );
       case 'bybit': {
-        const result = (payload as Record<string, unknown>)['result'] as Record<string, unknown> | undefined;
+        const result = (payload as Record<string, unknown>)['result'] as
+          Record<string, unknown> | undefined;
         return this.parseArrayTickers(result?.['list'], nowMs, (item) => ({
           rawSymbol: item['symbol'],
           bid: item['bid1Price'],
@@ -109,29 +114,39 @@ export class DirectRestFallbackAdapter implements RestFallbackPort {
           volume24hUsd: item['quote_volume'],
         }));
       case 'coinbase':
-        return this.parseArrayTickers((payload as Record<string, unknown>)['products'], nowMs, (item) => {
-          const price = Number(item['price']);
-          const vol24h = Number(item['volume_24h']);
-          return {
-            rawSymbol: item['product_id'],
-            bid: item['price'],
-            ask: item['price'],
-            bidQty: 0,
-            askQty: 0,
-            volume24hUsd: Number.isFinite(price) && Number.isFinite(vol24h) ? price * vol24h : null,
-          };
-        });
+        return this.parseArrayTickers(
+          (payload as Record<string, unknown>)['products'],
+          nowMs,
+          (item) => {
+            const price = Number(item['price']);
+            const vol24h = Number(item['volume_24h']);
+            return {
+              rawSymbol: item['product_id'],
+              bid: item['price'],
+              ask: item['price'],
+              bidQty: 0,
+              askQty: 0,
+              volume24hUsd:
+                Number.isFinite(price) && Number.isFinite(vol24h) ? price * vol24h : null,
+            };
+          },
+        );
       case 'bitget':
-        return this.parseArrayTickers((payload as Record<string, unknown>)['data'], nowMs, (item) => ({
-          rawSymbol: item['symbol'],
-          bid: item['bidPr'],
-          ask: item['askPr'],
-          bidQty: item['bidSz'],
-          askQty: item['askSz'],
-          volume24hUsd: item['quoteVolume'],
-        }));
+        return this.parseArrayTickers(
+          (payload as Record<string, unknown>)['data'],
+          nowMs,
+          (item) => ({
+            rawSymbol: item['symbol'],
+            bid: item['bidPr'],
+            ask: item['askPr'],
+            bidQty: item['bidSz'],
+            askQty: item['askSz'],
+            volume24hUsd: item['quoteVolume'],
+          }),
+        );
       case 'kraken': {
-        const result = (payload as Record<string, unknown>)['result'] as Record<string, Record<string, unknown>> | undefined;
+        const result = (payload as Record<string, unknown>)['result'] as
+          Record<string, Record<string, unknown>> | undefined;
         if (!result || typeof result !== 'object') {
           return [];
         }
@@ -161,7 +176,8 @@ export class DirectRestFallbackAdapter implements RestFallbackPort {
         return ticks;
       }
       case 'kucoin': {
-        const data = (payload as Record<string, unknown>)['data'] as Record<string, unknown> | undefined;
+        const data = (payload as Record<string, unknown>)['data'] as
+          Record<string, unknown> | undefined;
         return this.parseArrayTickers(data?.['ticker'], nowMs, (item) => ({
           rawSymbol: item['symbol'],
           bid: item['buy'],
@@ -172,7 +188,8 @@ export class DirectRestFallbackAdapter implements RestFallbackPort {
         }));
       }
       case 'cryptocom': {
-        const result = (payload as Record<string, unknown>)['result'] as Record<string, unknown> | undefined;
+        const result = (payload as Record<string, unknown>)['result'] as
+          Record<string, unknown> | undefined;
         return this.parseArrayTickers(result?.['data'], nowMs, (item) => ({
           rawSymbol: item['i'],
           bid: item['b'],
@@ -242,7 +259,9 @@ export class DirectRestFallbackAdapter implements RestFallbackPort {
     const bidQtyNum = Number(mapped.bidQty);
     const askQtyNum = Number(mapped.askQty);
     const volNum =
-      mapped.volume24hUsd !== null && mapped.volume24hUsd !== undefined && mapped.volume24hUsd !== ''
+      mapped.volume24hUsd !== null &&
+      mapped.volume24hUsd !== undefined &&
+      mapped.volume24hUsd !== ''
         ? Number(mapped.volume24hUsd)
         : NaN;
 

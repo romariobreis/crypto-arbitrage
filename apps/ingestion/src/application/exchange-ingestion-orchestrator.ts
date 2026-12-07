@@ -53,7 +53,10 @@ function computePercentile(samples: readonly number[], percentile: number): numb
     return null;
   }
   const sorted = [...samples].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((percentile / 100) * sorted.length) - 1));
+  const idx = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.ceil((percentile / 100) * sorted.length) - 1),
+  );
   return sorted[idx] ?? null;
 }
 
@@ -155,9 +158,7 @@ export class ExchangeIngestionOrchestrator {
       this.volumeTimer = null;
     }
 
-    await Promise.allSettled(
-      this.bundles.map((bundle) => bundle.primary.stop()),
-    );
+    await Promise.allSettled(this.bundles.map((bundle) => bundle.primary.stop()));
     await this.publisher.close();
   }
 
@@ -214,7 +215,11 @@ export class ExchangeIngestionOrchestrator {
 
     let evaluation = stateMachine.evaluate(nowMs);
 
-    if (this.enableFailover && evaluation.activeSource !== 'ws_direct' && !state.restPollingInFlight) {
+    if (
+      this.enableFailover &&
+      evaluation.activeSource !== 'ws_direct' &&
+      !state.restPollingInFlight
+    ) {
       state.restPollingInFlight = true;
       try {
         await this.executeRestFallback(state, evaluation.activeSource);

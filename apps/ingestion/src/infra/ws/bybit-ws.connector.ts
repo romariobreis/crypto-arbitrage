@@ -44,7 +44,12 @@ export class BybitWsConnector extends BaseWsConnector {
       return [];
     }
     const msg = raw as BybitWsMessage;
-    if (msg.op !== undefined || typeof msg.topic !== 'string' || !msg.data || typeof msg.data !== 'object') {
+    if (
+      msg.op !== undefined ||
+      typeof msg.topic !== 'string' ||
+      !msg.data ||
+      typeof msg.data !== 'object'
+    ) {
       return [];
     }
 

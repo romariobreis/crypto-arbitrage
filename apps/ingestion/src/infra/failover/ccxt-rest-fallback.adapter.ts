@@ -26,7 +26,12 @@ export interface CcxtTickerClient {
 
 function createCcxtClient(exchange: ExchangeId): CcxtTickerClient {
   const ccxtId = CCXT_EXCHANGE_MAP[exchange];
-  const ExchangeCtor = (ccxt as unknown as Record<string, (new (opts: Record<string, unknown>) => CcxtExchange) | undefined>)[ccxtId];
+  const ExchangeCtor = (
+    ccxt as unknown as Record<
+      string,
+      (new (opts: Record<string, unknown>) => CcxtExchange) | undefined
+    >
+  )[ccxtId];
   if (!ExchangeCtor) {
     throw new Error(`Unsupported CCXT exchange id: ${ccxtId}`);
   }
@@ -75,19 +80,36 @@ export class CcxtRestFallbackAdapter implements RestFallbackPort {
 
       const bid = ticker.bid;
       const ask = ticker.ask;
-      if (typeof bid !== 'number' || typeof ask !== 'number' || !Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask <= 0) {
+      if (
+        typeof bid !== 'number' ||
+        typeof ask !== 'number' ||
+        !Number.isFinite(bid) ||
+        !Number.isFinite(ask) ||
+        bid <= 0 ||
+        ask <= 0
+      ) {
         continue;
       }
 
-      const bidQty = typeof ticker.bidVolume === 'number' && Number.isFinite(ticker.bidVolume) && ticker.bidVolume >= 0
-        ? ticker.bidVolume
-        : 0;
-      const askQty = typeof ticker.askVolume === 'number' && Number.isFinite(ticker.askVolume) && ticker.askVolume >= 0
-        ? ticker.askVolume
-        : 0;
+      const bidQty =
+        typeof ticker.bidVolume === 'number' &&
+        Number.isFinite(ticker.bidVolume) &&
+        ticker.bidVolume >= 0
+          ? ticker.bidVolume
+          : 0;
+      const askQty =
+        typeof ticker.askVolume === 'number' &&
+        Number.isFinite(ticker.askVolume) &&
+        ticker.askVolume >= 0
+          ? ticker.askVolume
+          : 0;
 
       let volume24hUsd: number | null = null;
-      if (typeof ticker.quoteVolume === 'number' && Number.isFinite(ticker.quoteVolume) && ticker.quoteVolume >= 0) {
+      if (
+        typeof ticker.quoteVolume === 'number' &&
+        Number.isFinite(ticker.quoteVolume) &&
+        ticker.quoteVolume >= 0
+      ) {
         volume24hUsd = ticker.quoteVolume;
       } else if (
         typeof ticker.baseVolume === 'number' &&
@@ -100,9 +122,12 @@ export class CcxtRestFallbackAdapter implements RestFallbackPort {
         volume24hUsd = ticker.baseVolume * ticker.last;
       }
 
-      const ts = typeof ticker.timestamp === 'number' && Number.isFinite(ticker.timestamp) && ticker.timestamp > 0
-        ? Math.trunc(ticker.timestamp)
-        : nowMs;
+      const ts =
+        typeof ticker.timestamp === 'number' &&
+        Number.isFinite(ticker.timestamp) &&
+        ticker.timestamp > 0
+          ? Math.trunc(ticker.timestamp)
+          : nowMs;
 
       ticks.push({
         exchange: this.exchange,

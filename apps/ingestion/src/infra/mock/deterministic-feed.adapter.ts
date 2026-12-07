@@ -81,7 +81,7 @@ export class DeterministicFeedAdapter implements MarketDataSourcePort {
 
     for (const seed of this.pairs) {
       // Deterministic small spread & cross-exchange offset for repeatable E2E scenarios
-      const wave = ((this.step + exchangeIndex) % 5 - 2) * 0.0004;
+      const wave = (((this.step + exchangeIndex) % 5) - 2) * 0.0004;
       const exchangeOffset = (exchangeIndex - 4.5) * 0.0005;
       const mid = seed.basePrice * (1 + exchangeOffset + wave);
       const halfSpread = mid * 0.0002;

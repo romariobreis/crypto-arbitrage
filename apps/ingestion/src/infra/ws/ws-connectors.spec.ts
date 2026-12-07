@@ -53,18 +53,21 @@ describe('WS Connectors (Batch 1 & Batch 2)', () => {
       ['bybit', new BybitWsConnector(), BYBIT_TICKER_FIXTURE],
       ['gateio', new GateioWsConnector(), GATEIO_TICKER_FIXTURE],
       ['coinbase', new CoinbaseWsConnector(), COINBASE_TICKER_FIXTURE],
-    ] as const)('%s parses recorded fixture into valid NormalizedTickEvent', (exchange, connector, fixture) => {
-      if (exchange === 'binance') {
-        connector.updateVolumeCache(new Map([['BTC-USDT', 1_500_000_000]]));
-      }
-      const ticks = connector.parseMessage(fixture);
-      expect(ticks).toHaveLength(1);
-      const tick = ticks[0]!;
-      expect(tick.exchange).toBe(exchange);
-      expect(tick.pair).toBe(exchange === 'coinbase' ? 'BTC-USD' : 'BTC-USDT');
-      expect(tick.source).toBe('ws_direct');
-      expect(NormalizedTickEventSchema.safeParse(tick).success).toBe(true);
-    });
+    ] as const)(
+      '%s parses recorded fixture into valid NormalizedTickEvent',
+      (exchange, connector, fixture) => {
+        if (exchange === 'binance') {
+          connector.updateVolumeCache(new Map([['BTC-USDT', 1_500_000_000]]));
+        }
+        const ticks = connector.parseMessage(fixture);
+        expect(ticks).toHaveLength(1);
+        const tick = ticks[0]!;
+        expect(tick.exchange).toBe(exchange);
+        expect(tick.pair).toBe(exchange === 'coinbase' ? 'BTC-USD' : 'BTC-USDT');
+        expect(tick.source).toBe('ws_direct');
+        expect(NormalizedTickEventSchema.safeParse(tick).success).toBe(true);
+      },
+    );
 
     it('batch1 safely ignores heartbeats, acks, and malformed payloads', () => {
       const connectors = [
@@ -91,15 +94,18 @@ describe('WS Connectors (Batch 1 & Batch 2)', () => {
       ['kucoin', new KucoinWsConnector(), KUCOIN_TICKER_FIXTURE],
       ['mexc', new MexcWsConnector(), MEXC_TICKER_FIXTURE],
       ['cryptocom', new CryptocomWsConnector(), CRYPTOCOM_TICKER_FIXTURE],
-    ] as const)('%s parses recorded fixture into valid NormalizedTickEvent', (exchange, connector, fixture) => {
-      const ticks = connector.parseMessage(fixture);
-      expect(ticks).toHaveLength(1);
-      const tick = ticks[0]!;
-      expect(tick.exchange).toBe(exchange);
-      expect(tick.pair).toBe('BTC-USDT');
-      expect(tick.source).toBe('ws_direct');
-      expect(NormalizedTickEventSchema.safeParse(tick).success).toBe(true);
-    });
+    ] as const)(
+      '%s parses recorded fixture into valid NormalizedTickEvent',
+      (exchange, connector, fixture) => {
+        const ticks = connector.parseMessage(fixture);
+        expect(ticks).toHaveLength(1);
+        const tick = ticks[0]!;
+        expect(tick.exchange).toBe(exchange);
+        expect(tick.pair).toBe('BTC-USDT');
+        expect(tick.source).toBe('ws_direct');
+        expect(NormalizedTickEventSchema.safeParse(tick).success).toBe(true);
+      },
+    );
 
     it('KuCoin connector acquires bullet-public token and builds WS URL', async () => {
       const connector = new KucoinWsConnector(async () => ({

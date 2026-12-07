@@ -47,10 +47,7 @@ export class RedisTickPublisherAdapter implements TickPublisherPort, HealthRepor
 
   async reportHealth(health: ExchangeHealth): Promise<void> {
     const validated = ExchangeHealthSchema.parse(health);
-    await this.redis.set(
-      REDIS_KEYS.EXCHANGE_HEALTH(validated.exchange),
-      JSON.stringify(validated),
-    );
+    await this.redis.set(REDIS_KEYS.EXCHANGE_HEALTH(validated.exchange), JSON.stringify(validated));
   }
 
   async close(): Promise<void> {
