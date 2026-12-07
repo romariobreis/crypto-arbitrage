@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type Clock, type Logger } from '@arb/domain';
 import { NetworkNormalizerService } from '../../domain/services/network-normalizer.service.js';
 import {
+  CCXT_EXCHANGE_MAP,
   CcxtMetadataAdapter,
   type CcxtCurrencyEntry,
   readExchangeCredentials,
@@ -130,7 +131,87 @@ describe('CcxtMetadataAdapter', () => {
 
     const snapshots = await adapter.fetchExchangeMetadata('okx');
     expect(snapshots[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
+    expect(snapshots[0]?.estimated).toBe(true);
     expect(snapshots[0]?.networks[0]?.network).toBe('SOL');
+  });
+
+  it('marks estimated: true when credentials are absent or network withdrawFee is missing', async () => {
+    const adapterNoCreds = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      {},
+      () => ({
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: {
+                id: 'TRX',
+                network: 'TRX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 1,
+              },
+            },
+          },
+        })),
+      }),
+    );
+
+    const noCredSnapshots = await adapterNoCreds.fetchExchangeMetadata('bybit');
+    expect(noCredSnapshots[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
+    expect(noCredSnapshots[0]?.estimated).toBe(true);
+
+    const adapterMissingFee = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' },
+      () => ({
+        fetchCurrencies: vi.fn(async () => ({
+          ETH: {
+            code: 'ETH',
+            active: true,
+            networks: {
+              ETH: { id: 'ETH', network: 'ETH', active: true, deposit: true, withdraw: true },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({
+          'ETH/USDT': { taker: 0.001, maker: 0.001 },
+        })),
+      }),
+    );
+
+    const missingFeeSnapshots = await adapterMissingFee.fetchExchangeMetadata('binance');
+    expect(missingFeeSnapshots[0]?.takerFeeRate).toBe(0.001);
+    expect(missingFeeSnapshots[0]?.networks[0]?.withdrawFee).toBe(0);
+    expect(missingFeeSnapshots[0]?.estimated).toBe(true);
+  });
+
+  it('reuses cached CCXT exchange client across cycles and maps exchange IDs', async () => {
+    expect(CCXT_EXCHANGE_MAP.gateio).toBe('gate');
+    expect(CCXT_EXCHANGE_MAP.coinbase).toBe('coinbaseexchange');
+
+    const factory = vi.fn(() => ({
+      fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+    }));
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      {},
+      factory,
+    );
+
+    await adapter.fetchExchangeMetadata('gateio');
+    await adapter.fetchExchangeMetadata('gateio');
+
+    expect(factory).toHaveBeenCalledTimes(1);
   });
 
   it('reads exchange credentials from env', () => {
@@ -154,5 +235,56 @@ describe('ConservativeFallbackTable', () => {
     expect(usdt?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
     const erc20 = usdt?.networks.find((n) => n.network === 'ERC20');
     expect(erc20?.withdrawFee).toBe(DEFAULT_WITHDRAWAL_USD);
+  });
+
+  it('preserves 0 withdrawFee with estimated: true for non-stablecoins like BTC instead of applying 5.0', () => {
+    const table = new ConservativeFallbackTable();
+    const previous = [
+      {
+        exchange: 'binance' as const,
+        coin: 'BTC',
+        takerFeeRate: 0.0008,
+        estimated: false,
+        networks: [
+          {
+            network: 'BTC',
+            rawNetwork: 'BTC',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 0,
+            minWithdraw: 0.0002,
+            confirmations: 2,
+          },
+        ],
+        updatedAtMs: 1_699_999_000_000,
+      },
+      {
+        exchange: 'binance' as const,
+        coin: 'USDT',
+        takerFeeRate: 0.0008,
+        estimated: false,
+        networks: [
+          {
+            network: 'ERC20',
+            rawNetwork: 'ETH',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 0,
+            minWithdraw: 10,
+            confirmations: 12,
+          },
+        ],
+        updatedAtMs: 1_699_999_000_000,
+      },
+    ];
+
+    const fallback = table.buildFallbackSnapshots('binance', 1_700_000_000_000, previous);
+    const btc = fallback.find((s) => s.coin === 'BTC');
+    const usdt = fallback.find((s) => s.coin === 'USDT');
+
+    expect(btc?.estimated).toBe(true);
+    expect(btc?.networks[0]?.withdrawFee).toBe(0);
+    expect(usdt?.estimated).toBe(true);
+    expect(usdt?.networks[0]?.withdrawFee).toBe(DEFAULT_WITHDRAWAL_USD);
   });
 });

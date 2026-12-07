@@ -18,5 +18,5 @@ export interface RefreshTokenRepositoryPort {
     oldTokenId: string,
     newToken: CreateRefreshTokenInput,
     revokedAt: Date,
-  ): Promise<RefreshTokenEntity>;
+  ): Promise<RefreshTokenEntity | null>;
 }

@@ -75,4 +75,24 @@ describe('FailoverStateMachine', () => {
     expect(recovered.activeSource).toBe('ws_direct');
     expect(recovered.status).toBe('healthy');
   });
+
+  it('resets wsStableSinceMs when gap between consecutive WS ticks exceeds staleAfterMs without disconnect', () => {
+    const sm = new FailoverStateMachine(0);
+    sm.evaluate(16_000);
+    expect(sm.getActiveSource()).toBe('ccxt_rest_fallback');
+
+    // First WS tick at t=20s starts stability window
+    sm.onWsTick(20_000);
+    expect(sm.evaluate(25_000).activeSource).toBe('ccxt_rest_fallback');
+
+    // Next WS tick arrives after 16s (> 15s staleAfterMs) with no disconnect event
+    sm.onWsTick(36_000);
+    expect(sm.evaluate(36_500).activeSource).toBe('ccxt_rest_fallback');
+
+    // Only recovers once a fresh 10s stability window completes from t=36s
+    sm.onWsTick(46_000);
+    const recovered = sm.evaluate(46_500);
+    expect(recovered.activeSource).toBe('ws_direct');
+    expect(recovered.status).toBe('healthy');
+  });
 });

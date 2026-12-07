@@ -2,6 +2,7 @@ export type IdentityErrorCode =
   | 'EMAIL_ALREADY_EXISTS'
   | 'INVALID_CREDENTIALS'
   | 'INVALID_REFRESH_TOKEN'
+  | 'OAUTH_ACCOUNT_CONFLICT'
   | 'REFRESH_TOKEN_REUSE_DETECTED'
   | 'USER_NOT_FOUND';
 
@@ -47,5 +48,12 @@ export class UserNotFoundError extends IdentityError {
   constructor(userId: string) {
     super('USER_NOT_FOUND', `User not found: ${userId}`);
     this.name = 'UserNotFoundError';
+  }
+}
+
+export class OAuthAccountConflictError extends IdentityError {
+  constructor() {
+    super('OAUTH_ACCOUNT_CONFLICT', 'Email is already linked to a different Google account');
+    this.name = 'OAuthAccountConflictError';
   }
 }

@@ -110,4 +110,27 @@ describe('AwesomeApiFxAdapter & SyncFxRateUseCase', () => {
     expect(quote).toBeNull();
     expect(setFxRate).not.toHaveBeenCalled();
   });
+
+  it('gives AwesomeAPI and Binance fallback independent AbortSignals', async () => {
+    const seenSignals: AbortSignal[] = [];
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const signal = init?.signal as AbortSignal;
+      seenSignals.push(signal);
+      if (String(url) === AWESOME_API_USDT_BRL_URL) {
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      expect(signal.aborted).toBe(false);
+      return makeResponse(true, 200, { symbol: 'USDTBRL', price: '5.81' });
+    }) as unknown as HttpFetchFn;
+
+    const parentController = new AbortController();
+    const fxAdapter = new AwesomeApiFxAdapter(FIXED_CLOCK, NOOP_LOGGER, fetchMock);
+    const quote = await fxAdapter.fetchUsdtBrl(parentController.signal);
+
+    expect(quote.source).toBe('binance');
+    expect(quote.rate).toBe(5.81);
+    expect(seenSignals).toHaveLength(2);
+    expect(seenSignals[0]).not.toBe(seenSignals[1]);
+    expect(parentController.signal.aborted).toBe(false);
+  });
 });

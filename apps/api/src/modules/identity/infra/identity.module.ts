@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import { loadApiEnv } from '../../../config/env.js';
 import { LoginWithGoogleUseCase } from '../application/use-cases/login-with-google.use-case.js';
 import { LoginWithPasswordUseCase } from '../application/use-cases/login-with-password.use-case.js';
 import { LogoutUseCase } from '../application/use-cases/logout.use-case.js';
@@ -31,10 +32,13 @@ import { PreferencesController } from './http/preferences.controller.js';
 @Module({
   imports: [
     JwtModule.registerAsync({
-      useFactory: () => ({
-        secret: process.env['JWT_SECRET'] ?? 'dev-jwt-secret-change-me-min-32-characters',
-        signOptions: { expiresIn: '15m' },
-      }),
+      useFactory: () => {
+        const env = loadApiEnv();
+        return {
+          secret: env.JWT_SECRET,
+          signOptions: { expiresIn: '15m' },
+        };
+      },
     }),
   ],
   controllers: [AuthController, PreferencesController],

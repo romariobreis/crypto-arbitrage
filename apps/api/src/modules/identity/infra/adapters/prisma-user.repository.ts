@@ -7,6 +7,7 @@ import type {
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/database/prisma.service.js';
 import type { UserEntity } from '../../domain/entities/user.entity.js';
+import { EmailAlreadyExistsError } from '../../domain/errors/identity.errors.js';
 import type {
   LocalePreference,
   ThemePreference,
@@ -60,6 +61,15 @@ function toDomainPreference(row: PrismaUserPreference): UserPreferenceEntity {
   };
 }
 
+function isPrismaUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
+}
+
 @Injectable()
 export class PrismaUserRepository implements UserRepositoryPort {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -80,19 +90,26 @@ export class PrismaUserRepository implements UserRepositoryPort {
   }
 
   async createWithDefaultPreferences(input: CreateUserInput): Promise<UserEntity> {
-    const row = await this.prisma.user.create({
-      data: {
-        email: input.email,
-        name: input.name,
-        avatarUrl: input.avatarUrl ?? null,
-        passwordHash: input.passwordHash ?? null,
-        googleId: input.googleId ?? null,
-        preference: {
-          create: {},
+    try {
+      const row = await this.prisma.user.create({
+        data: {
+          email: input.email,
+          name: input.name,
+          avatarUrl: input.avatarUrl ?? null,
+          passwordHash: input.passwordHash ?? null,
+          googleId: input.googleId ?? null,
+          preference: {
+            create: {},
+          },
         },
-      },
-    });
-    return toDomainUser(row);
+      });
+      return toDomainUser(row);
+    } catch (error) {
+      if (isPrismaUniqueConstraintError(error)) {
+        throw new EmailAlreadyExistsError(input.email);
+      }
+      throw error;
+    }
   }
 
   async linkGoogleAccount(
@@ -104,6 +121,8 @@ export class PrismaUserRepository implements UserRepositoryPort {
       where: { id: userId },
       data: {
         googleId,
+        // Clear any pre-registered password so an unverified account cannot be hijacked via password login.
+        passwordHash: null,
         ...(avatarUrl ? { avatarUrl } : {}),
       },
     });

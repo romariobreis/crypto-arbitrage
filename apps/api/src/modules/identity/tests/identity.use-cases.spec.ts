@@ -9,6 +9,7 @@ import {
   EmailAlreadyExistsError,
   InvalidCredentialsError,
   InvalidRefreshTokenError,
+  OAuthAccountConflictError,
   RefreshTokenReuseDetectedError,
   UserNotFoundError,
 } from '../domain/errors/identity.errors.js';
@@ -158,7 +159,7 @@ describe('Identity Use Cases (unit)', () => {
       expect(second.user.avatarUrl).toBe('https://example.com/a.png');
     });
 
-    it('links an existing email/password account when Google email is verified', async () => {
+    it('links an existing email/password account when Google email is verified and clears passwordHash', async () => {
       const registered = await registerUser.execute({
         email: 'linked@example.com',
         name: 'Linked User',
@@ -176,6 +177,33 @@ describe('Identity Use Cases (unit)', () => {
       expect(googleSession.user.id).toBe(registered.user.id);
       const stored = await userRepo.findByGoogleId('google-sub-link');
       expect(stored?.id).toBe(registered.user.id);
+      expect(stored?.passwordHash).toBeNull();
+
+      // Pre-registered password must no longer work after Google account linking.
+      await expect(
+        loginWithPassword.execute({
+          email: 'linked@example.com',
+          password: 'password123',
+        }),
+      ).rejects.toBeInstanceOf(InvalidCredentialsError);
+    });
+
+    it('throws OAuthAccountConflictError when email is already linked to a different Google account', async () => {
+      await loginWithGoogle.execute({
+        googleId: 'google-sub-original',
+        email: 'conflict@example.com',
+        emailVerified: true,
+        name: 'Original Google User',
+      });
+
+      await expect(
+        loginWithGoogle.execute({
+          googleId: 'google-sub-other',
+          email: 'conflict@example.com',
+          emailVerified: true,
+          name: 'Other Google User',
+        }),
+      ).rejects.toBeInstanceOf(OAuthAccountConflictError);
     });
 
     it('rejects unverified Google email', async () => {
@@ -236,6 +264,35 @@ describe('Identity Use Cases (unit)', () => {
       await expect(
         refreshSession.execute({ refreshToken: rotated.refreshToken }),
       ).rejects.toBeInstanceOf(RefreshTokenReuseDetectedError);
+    });
+
+    it('handles concurrent refresh attempts atomically: only 1 succeeds and the second triggers family revocation', async () => {
+      const initial = await registerUser.execute({
+        email: 'concurrent@example.com',
+        name: 'Concurrent',
+        password: 'password123',
+      });
+
+      const results = await Promise.allSettled([
+        refreshSession.execute({ refreshToken: initial.refreshToken }),
+        refreshSession.execute({ refreshToken: initial.refreshToken }),
+      ]);
+
+      const fulfilled = results.filter((r) => r.status === 'fulfilled');
+      const rejected = results.filter((r) => r.status === 'rejected');
+
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(
+        RefreshTokenReuseDetectedError,
+      );
+
+      // The token issued by the winning refresh must also be revoked due to family revocation.
+      const winningToken = (fulfilled[0] as PromiseFulfilledResult<{ refreshToken: string }>).value
+        .refreshToken;
+      await expect(refreshSession.execute({ refreshToken: winningToken })).rejects.toBeInstanceOf(
+        RefreshTokenReuseDetectedError,
+      );
     });
 
     it('rejects missing, unknown, and expired refresh tokens', async () => {

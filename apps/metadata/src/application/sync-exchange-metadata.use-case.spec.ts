@@ -251,4 +251,84 @@ describe('SyncExchangeMetadataUseCase', () => {
     expect(rehydrated[0]?.coin).toBe('ETH');
     expect(rehydrated[0]?.estimated).toBe(false);
   });
+
+  it('isolates persistence and cache failures so one exchange does not abort others', async () => {
+    const { clock } = createFakeClock(30_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+
+    const originalUpsert = repository.upsertExchangeMetadata;
+    repository.upsertExchangeMetadata = vi.fn(async (exchange, snapshots) => {
+      if (exchange === 'binance') {
+        throw new Error('Postgres connection reset');
+      }
+      await originalUpsert(exchange, snapshots);
+    });
+
+    const originalCacheSet = cache.setExchangeMetadata;
+    cache.setExchangeMetadata = vi.fn(async (exchange, snapshots) => {
+      if (exchange === 'okx') {
+        throw new Error('Redis OOM');
+      }
+      await originalCacheSet(exchange, snapshots);
+    });
+
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => [
+        makeSnapshot(exchange, 'USDT', clock.nowMs()),
+      ]),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+      { exchanges: ['binance', 'okx', 'bybit'] },
+    );
+
+    const summary = await useCase.execute();
+    expect(summary.liveCount).toBe(3);
+    expect(summary.fallbackCount).toBe(0);
+
+    const bybitCached = await cache.getExchangeMetadata('bybit');
+    expect(bybitCached).toHaveLength(1);
+    const binanceCached = await cache.getExchangeMetadata('binance');
+    expect(binanceCached).toHaveLength(1);
+  });
+
+  it('continues preserving Postgres snapshot even if Redis rehydration throws', async () => {
+    const baseMs = 40_000_000;
+    const { clock, setNow } = createFakeClock(baseMs);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+
+    await repository.upsertExchangeMetadata('gateio', [
+      makeSnapshot('gateio', 'ETH', baseMs, false),
+    ]);
+
+    cache.setExchangeMetadata = vi.fn(async () => {
+      throw 'redis unavailable';
+    });
+
+    setNow(baseMs + 10 * 60 * 1000);
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async () => []),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+      { exchanges: ['gateio'] },
+    );
+
+    const summary = await useCase.execute();
+    expect(summary.preservedCount).toBe(1);
+  });
 });

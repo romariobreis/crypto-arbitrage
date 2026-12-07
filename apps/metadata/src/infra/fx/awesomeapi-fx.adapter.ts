@@ -6,6 +6,7 @@ import { type FxRateQuote, type FxRateSourcePort } from '../../domain/ports/fx-r
 export const AWESOME_API_USDT_BRL_URL = 'https://economia.awesomeapi.com.br/json/last/USDT-BRL';
 export const BINANCE_USDT_BRL_TICKER_URL =
   'https://api.binance.com/api/v3/ticker/price?symbol=USDTBRL';
+export const FX_REQUEST_TIMEOUT_MS = 5_000;
 
 const AwesomeApiResponseSchema = z.object({
   USDTBRL: z.object({
@@ -52,8 +53,14 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
     }
   }
 
+  private createRequestSignal(parentSignal?: AbortSignal): AbortSignal {
+    const timeoutSignal = AbortSignal.timeout(FX_REQUEST_TIMEOUT_MS);
+    return parentSignal ? AbortSignal.any([parentSignal, timeoutSignal]) : timeoutSignal;
+  }
+
   private async fetchFromAwesomeApi(signal?: AbortSignal): Promise<number> {
-    const response = await this.fetchFn(AWESOME_API_USDT_BRL_URL, { signal });
+    const requestSignal = this.createRequestSignal(signal);
+    const response = await this.fetchFn(AWESOME_API_USDT_BRL_URL, { signal: requestSignal });
     if (!response.ok) {
       throw new Error(`AwesomeAPI HTTP ${response.status}`);
     }
@@ -67,7 +74,8 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
   }
 
   private async fetchFromBinance(signal?: AbortSignal): Promise<number> {
-    const response = await this.fetchFn(BINANCE_USDT_BRL_TICKER_URL, { signal });
+    const requestSignal = this.createRequestSignal(signal);
+    const response = await this.fetchFn(BINANCE_USDT_BRL_TICKER_URL, { signal: requestSignal });
     if (!response.ok) {
       throw new Error(`Binance ticker HTTP ${response.status}`);
     }

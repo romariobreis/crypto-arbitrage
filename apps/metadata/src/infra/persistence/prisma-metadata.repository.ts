@@ -3,6 +3,8 @@ import { type PrismaClient } from '@arb/database';
 import { type ExchangeId } from '@arb/domain';
 import { type MetadataRepositoryPort } from '../../domain/ports/metadata-repository.port.js';
 
+const UPSERT_BATCH_SIZE = 50;
+
 export class PrismaMetadataRepository implements MetadataRepositoryPort {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -14,30 +16,42 @@ export class PrismaMetadataRepository implements MetadataRepositoryPort {
       return;
     }
 
-    await this.prisma.$transaction(
-      snapshots.map((snapshot) =>
-        this.prisma.exchangeCoinMetadata.upsert({
-          where: {
-            exchange_coin: {
+    const coins = snapshots.map((snapshot) => snapshot.coin);
+
+    for (let i = 0; i < snapshots.length; i += UPSERT_BATCH_SIZE) {
+      const batch = snapshots.slice(i, i + UPSERT_BATCH_SIZE);
+      await this.prisma.$transaction(
+        batch.map((snapshot) =>
+          this.prisma.exchangeCoinMetadata.upsert({
+            where: {
+              exchange_coin: {
+                exchange,
+                coin: snapshot.coin,
+              },
+            },
+            create: {
               exchange,
               coin: snapshot.coin,
+              takerFeeRate: snapshot.takerFeeRate,
+              networks: snapshot.networks,
+              estimated: snapshot.estimated,
             },
-          },
-          create: {
-            exchange,
-            coin: snapshot.coin,
-            takerFeeRate: snapshot.takerFeeRate,
-            networks: snapshot.networks,
-            estimated: snapshot.estimated,
-          },
-          update: {
-            takerFeeRate: snapshot.takerFeeRate,
-            networks: snapshot.networks,
-            estimated: snapshot.estimated,
-          },
-        }),
-      ),
-    );
+            update: {
+              takerFeeRate: snapshot.takerFeeRate,
+              networks: snapshot.networks,
+              estimated: snapshot.estimated,
+            },
+          }),
+        ),
+      );
+    }
+
+    await this.prisma.exchangeCoinMetadata.deleteMany({
+      where: {
+        exchange,
+        coin: { notIn: coins },
+      },
+    });
   }
 
   async findByExchange(exchange: ExchangeId): Promise<ExchangeMetadataSnapshot[]> {

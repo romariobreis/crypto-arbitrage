@@ -7,6 +7,18 @@ export default defineConfig({
       provider: 'v8',
       include: ['src/**/*.ts'],
       exclude: ['src/**/*.spec.ts', 'src/main.ts', 'src/**/__fixtures__/**'],
+      thresholds: {
+        'src/domain/**/*.ts': {
+          lines: 85,
+          functions: 85,
+          statements: 85,
+        },
+        'src/application/**/*.ts': {
+          lines: 85,
+          functions: 85,
+          statements: 85,
+        },
+      },
     },
   },
 });

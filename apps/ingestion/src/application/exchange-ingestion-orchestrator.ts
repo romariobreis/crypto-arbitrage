@@ -22,6 +22,7 @@ export interface OrchestratorOptions {
   checkIntervalMs?: number;
   volumeRefreshIntervalMs?: number;
   stalePairAfterMs?: number;
+  wsBatchIntervalMs?: number;
   failoverConfig?: Partial<FailoverConfig>;
   enableFailover?: boolean;
 }
@@ -47,6 +48,8 @@ const NOOP_LOGGER: Logger = {
 };
 
 const MAX_LATENCY_SAMPLES = 20;
+const DEFAULT_WS_BATCH_INTERVAL_MS = 25;
+const PRUNE_STALE_PAIR_AFTER_MS = 5 * 60 * 1_000;
 
 function computePercentile(samples: readonly number[], percentile: number): number | null {
   if (samples.length === 0) {
@@ -69,12 +72,16 @@ export class ExchangeIngestionOrchestrator {
   private readonly checkIntervalMs: number;
   private readonly volumeRefreshIntervalMs: number;
   private readonly stalePairAfterMs: number;
+  private readonly wsBatchIntervalMs: number;
   private readonly failoverConfig: Partial<FailoverConfig>;
   private readonly enableFailover: boolean;
 
   private readonly states = new Map<ExchangeId, ExchangeRuntimeState>();
+  private readonly wsTickBuffer = new Map<string, NormalizedTickEvent>();
   private checkTimer: NodeJS.Timeout | null = null;
   private volumeTimer: NodeJS.Timeout | null = null;
+  private wsFlushTimer: NodeJS.Timeout | null = null;
+  private stoppingPromise: Promise<void> | null = null;
   private running = false;
 
   constructor(params: {
@@ -93,6 +100,7 @@ export class ExchangeIngestionOrchestrator {
     this.checkIntervalMs = params.options?.checkIntervalMs ?? 5_000;
     this.volumeRefreshIntervalMs = params.options?.volumeRefreshIntervalMs ?? 60_000;
     this.stalePairAfterMs = params.options?.stalePairAfterMs ?? 15_000;
+    this.wsBatchIntervalMs = params.options?.wsBatchIntervalMs ?? DEFAULT_WS_BATCH_INTERVAL_MS;
     this.failoverConfig = params.options?.failoverConfig ?? {};
     this.enableFailover = params.options?.enableFailover ?? true;
   }
@@ -144,9 +152,22 @@ export class ExchangeIngestionOrchestrator {
   }
 
   async stop(): Promise<void> {
+    if (this.stoppingPromise) {
+      return this.stoppingPromise;
+    }
     if (!this.running) {
       return;
     }
+
+    this.stoppingPromise = this.performStop();
+    try {
+      await this.stoppingPromise;
+    } finally {
+      this.stoppingPromise = null;
+    }
+  }
+
+  private async performStop(): Promise<void> {
     this.running = false;
 
     if (this.checkTimer) {
@@ -157,29 +178,55 @@ export class ExchangeIngestionOrchestrator {
       clearInterval(this.volumeTimer);
       this.volumeTimer = null;
     }
+    if (this.wsFlushTimer) {
+      clearTimeout(this.wsFlushTimer);
+      this.wsFlushTimer = null;
+    }
 
     await Promise.allSettled(this.bundles.map((bundle) => bundle.primary.stop()));
+    await this.flushWsBatch();
     await this.publisher.close();
   }
 
   async handlePrimaryTick(exchange: ExchangeId, tick: NormalizedTickEvent): Promise<void> {
     const state = this.states.get(exchange);
-    if (!state) {
+    if (!state || !this.running) {
       return;
     }
     const nowMs = this.clock.nowMs();
     state.stateMachine.onWsTick(nowMs);
     state.pairLastSeenMs.set(tick.pair, nowMs);
 
+    this.wsTickBuffer.set(`${exchange}:${tick.pair}`, tick);
+    this.scheduleWsFlush();
+  }
+
+  async flushWsBatch(): Promise<void> {
+    if (this.wsTickBuffer.size === 0) {
+      return;
+    }
+    const batch = Array.from(this.wsTickBuffer.values());
+    this.wsTickBuffer.clear();
+
     try {
-      await this.publisher.publishTick(tick);
+      await this.publisher.publishBatch(batch);
     } catch (err) {
-      this.logger.warn('Failed to publish primary tick', {
-        exchange,
-        pair: tick.pair,
+      this.logger.warn('Failed to publish primary tick batch', {
+        count: batch.length,
         error: err instanceof Error ? err.message : String(err),
       });
     }
+  }
+
+  private scheduleWsFlush(): void {
+    if (this.wsFlushTimer !== null) {
+      return;
+    }
+    this.wsFlushTimer = setTimeout(() => {
+      this.wsFlushTimer = null;
+      void this.flushWsBatch();
+    }, this.wsBatchIntervalMs);
+    this.wsFlushTimer.unref?.();
   }
 
   async runHealthAndFailoverTick(): Promise<void> {
@@ -230,6 +277,14 @@ export class ExchangeIngestionOrchestrator {
     }
 
     const reportNowMs = this.clock.nowMs();
+    if (evaluation.activeSource === 'ws_direct') {
+      for (const [pair, lastSeenMs] of state.pairLastSeenMs.entries()) {
+        if (reportNowMs - lastSeenMs > PRUNE_STALE_PAIR_AFTER_MS) {
+          state.pairLastSeenMs.delete(pair);
+        }
+      }
+    }
+
     let staleSymbolCount = 0;
     for (const lastSeenMs of state.pairLastSeenMs.values()) {
       if (evaluation.status === 'down' || reportNowMs - lastSeenMs > this.stalePairAfterMs) {
@@ -271,8 +326,15 @@ export class ExchangeIngestionOrchestrator {
       try {
         const result = await bundle.ccxtFallback.fetchAllTickers();
         this.recordLatency(state, result.latencyMs);
-        await this.publishRestTicks(state, 'ccxt_rest_fallback', result.ticks);
-        return;
+        if (result.ticks.length === 0) {
+          stateMachine.onCcxtFailure();
+          this.logger.warn('CCXT REST fallback returned 0 ticks', {
+            exchange: bundle.exchange,
+          });
+        } else {
+          await this.publishRestTicks(state, 'ccxt_rest_fallback', result.ticks);
+          return;
+        }
       } catch (err) {
         stateMachine.onCcxtFailure();
         this.logger.warn('CCXT REST fallback failed', {
@@ -313,15 +375,16 @@ export class ExchangeIngestionOrchestrator {
 
     for (const tick of ticks) {
       state.pairLastSeenMs.set(tick.pair, nowMs);
-      try {
-        await this.publisher.publishTick(tick);
-      } catch (err) {
-        this.logger.warn('Failed to publish REST fallback tick', {
-          exchange: state.bundle.exchange,
-          pair: tick.pair,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
+    }
+
+    try {
+      await this.publisher.publishBatch([...ticks]);
+    } catch (err) {
+      this.logger.warn('Failed to publish REST fallback ticks', {
+        exchange: state.bundle.exchange,
+        count: ticks.length,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 

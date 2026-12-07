@@ -60,22 +60,31 @@ export class PrismaRefreshTokenRepository implements RefreshTokenRepositoryPort 
     oldTokenId: string,
     newToken: CreateRefreshTokenInput,
     revokedAt: Date,
-  ): Promise<RefreshTokenEntity> {
-    const [, created] = await this.prisma.$transaction([
-      this.prisma.refreshToken.update({
-        where: { id: oldTokenId },
+  ): Promise<RefreshTokenEntity | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.refreshToken.updateMany({
+        where: { id: oldTokenId, revokedAt: null },
         data: { revokedAt },
-      }),
-      this.prisma.refreshToken.create({
+      });
+
+      if (updated.count === 0) {
+        await tx.refreshToken.updateMany({
+          where: { familyId: newToken.familyId, revokedAt: null },
+          data: { revokedAt },
+        });
+        return null;
+      }
+
+      const created = await tx.refreshToken.create({
         data: {
           userId: newToken.userId,
           tokenHash: newToken.tokenHash,
           familyId: newToken.familyId,
           expiresAt: newToken.expiresAt,
         },
-      }),
-    ]);
+      });
 
-    return toDomainRefreshToken(created);
+      return toDomainRefreshToken(created);
+    });
   }
 }

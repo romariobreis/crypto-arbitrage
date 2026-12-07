@@ -31,11 +31,7 @@ export class KrakenWsConnector extends BaseWsConnector {
   }
 
   protected getSubscribeMessages(): unknown[] {
-    const symbols = this.pairs.map((pair) => {
-      const [base, quote] = pair.split('-');
-      const krakenBase = base === 'BTC' ? 'XBT' : base;
-      return `${krakenBase}/${quote}`;
-    });
+    const symbols = this.pairs.map((pair) => pair.replace('-', '/'));
     return [
       {
         method: 'subscribe',

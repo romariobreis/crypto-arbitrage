@@ -1,4 +1,5 @@
 import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { z } from 'zod';
 
 export interface GoogleUserProfile {
   googleId: string;
@@ -8,17 +9,17 @@ export interface GoogleUserProfile {
   avatarUrl: string | null;
 }
 
-interface GoogleTokenResponse {
-  access_token?: string;
-}
+const GoogleTokenResponseSchema = z.object({
+  access_token: z.string().min(1),
+});
 
-interface GoogleUserInfoResponse {
-  sub?: string;
-  email?: string;
-  email_verified?: boolean;
-  name?: string;
-  picture?: string;
-}
+const GoogleUserInfoResponseSchema = z.object({
+  sub: z.string().min(1),
+  email: z.string().email(),
+  email_verified: z.boolean().optional(),
+  name: z.string().optional(),
+  picture: z.string().optional(),
+});
 
 @Injectable()
 export class GoogleOAuthService {
@@ -68,38 +69,40 @@ export class GoogleOAuthService {
         redirect_uri: this.callbackUrl,
         grant_type: 'authorization_code',
       }),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!tokenRes.ok) {
       throw new UnauthorizedException('Failed to exchange Google OAuth code');
     }
 
-    const tokenData = (await tokenRes.json()) as GoogleTokenResponse;
-    if (!tokenData.access_token) {
+    const tokenData = GoogleTokenResponseSchema.safeParse(await tokenRes.json());
+    if (!tokenData.success) {
       throw new UnauthorizedException('Google OAuth access token missing');
     }
 
     const profileRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
       headers: {
-        Authorization: `Bearer ${tokenData.access_token}`,
+        Authorization: `Bearer ${tokenData.data.access_token}`,
       },
+      signal: AbortSignal.timeout(8000),
     });
 
     if (!profileRes.ok) {
       throw new UnauthorizedException('Failed to fetch Google user profile');
     }
 
-    const profile = (await profileRes.json()) as GoogleUserInfoResponse;
-    if (!profile.sub || !profile.email) {
+    const profile = GoogleUserInfoResponseSchema.safeParse(await profileRes.json());
+    if (!profile.success) {
       throw new UnauthorizedException('Incomplete Google user profile');
     }
 
     return {
-      googleId: profile.sub,
-      email: profile.email,
-      emailVerified: Boolean(profile.email_verified),
-      name: profile.name ?? profile.email,
-      avatarUrl: profile.picture ?? null,
+      googleId: profile.data.sub,
+      email: profile.data.email,
+      emailVerified: Boolean(profile.data.email_verified),
+      name: profile.data.name ?? profile.data.email,
+      avatarUrl: profile.data.picture ?? null,
     };
   }
 }

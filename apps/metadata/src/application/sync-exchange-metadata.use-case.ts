@@ -171,7 +171,14 @@ export class SyncExchangeMetadataUseCase {
     const latestValidAt = getLatestValidUpdatedAtMs(previous);
     if (latestValidAt !== null && nowMs - latestValidAt <= this.snapshotPreservationMs) {
       if (cached.length === 0 && previous.length > 0) {
-        await this.cache.setExchangeMetadata(exchange, previous);
+        try {
+          await this.cache.setExchangeMetadata(exchange, previous);
+        } catch (error: unknown) {
+          this.logger.error('Failed to rehydrate preserved metadata in Redis cache', {
+            exchange,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
       this.logger.warn('Preserving previous valid exchange metadata snapshot', {
         exchange,
@@ -210,8 +217,23 @@ export class SyncExchangeMetadataUseCase {
     exchange: ExchangeId,
     snapshots: readonly ExchangeMetadataSnapshot[],
   ): Promise<void> {
-    await this.repository.upsertExchangeMetadata(exchange, snapshots);
-    await this.cache.setExchangeMetadata(exchange, snapshots);
+    try {
+      await this.repository.upsertExchangeMetadata(exchange, snapshots);
+    } catch (error: unknown) {
+      this.logger.error('Failed to persist exchange metadata in Postgres', {
+        exchange,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    try {
+      await this.cache.setExchangeMetadata(exchange, snapshots);
+    } catch (error: unknown) {
+      this.logger.error('Failed to cache exchange metadata in Redis', {
+        exchange,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   private async safeLoadCached(exchange: ExchangeId): Promise<ExchangeMetadataSnapshot[]> {

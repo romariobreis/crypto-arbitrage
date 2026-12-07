@@ -208,6 +208,48 @@ describe('Identity HTTP + Prisma Integration', () => {
     expect(compromisedRes.statusCode).toBe(401);
   });
 
+  it('handles concurrent refresh requests atomically: 1 succeeds (200) and 1 triggers family revocation (401)', async () => {
+    const email = `concurrent-${runId}@example.com`;
+    testEmails.push(email);
+
+    const regRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: { email, name: 'Concurrent User', password: 'password1234' },
+    });
+    expect(regRes.statusCode).toBe(201);
+    const initialCookie = extractCookie(regRes.headers['set-cookie'], 'refreshToken');
+    expect(initialCookie).not.toBeNull();
+
+    const [resA, resB] = await Promise.all([
+      app.inject({
+        method: 'POST',
+        url: '/v1/auth/refresh',
+        cookies: { refreshToken: initialCookie!.value },
+      }),
+      app.inject({
+        method: 'POST',
+        url: '/v1/auth/refresh',
+        cookies: { refreshToken: initialCookie!.value },
+      }),
+    ]);
+
+    const statuses = [resA.statusCode, resB.statusCode].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 401]);
+
+    const winnerRes = resA.statusCode === 200 ? resA : resB;
+    const winningCookie = extractCookie(winnerRes.headers['set-cookie'], 'refreshToken');
+    expect(winningCookie?.value).toBeTruthy();
+
+    // Family was revoked by the losing concurrent request, so the winning token must now return 401.
+    const afterRevoke = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      cookies: { refreshToken: winningCookie!.value },
+    });
+    expect(afterRevoke.statusCode).toBe(401);
+  });
+
   it('handles logout and revokes refresh token', async () => {
     const email = `logout-${runId}@example.com`;
     testEmails.push(email);
@@ -252,6 +294,14 @@ describe('Identity HTTP + Prisma Integration', () => {
       cookies: { oauth_state: stateCookie!.value },
     });
     expect(badCallback.statusCode).toBe(400);
+
+    // OAuth ?error= param -> 401
+    const errorCallback = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/google/callback?error=access_denied',
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(errorCallback.statusCode).toBe(401);
 
     // Valid callback -> 302 to frontend with refreshToken cookie
     const callbackRes = await app.inject({

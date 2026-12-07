@@ -21,12 +21,22 @@ async function defaultHttpJsonFetcher(url: string): Promise<unknown> {
   return body.json();
 }
 
+const DEFAULT_COINBASE_PAIRS = [
+  'BTC-USD',
+  'ETH-USD',
+  'SOL-USD',
+  'BTC-USDT',
+  'ETH-USDT',
+  'BTC-USDC',
+  'ETH-USDC',
+] as const;
+
 const DIRECT_REST_URLS: Record<ExchangeId, string> = {
   binance: 'https://api.binance.com/api/v3/ticker/24hr',
   okx: 'https://www.okx.com/api/v5/market/tickers?instType=SPOT',
   bybit: 'https://api.bybit.com/v5/market/tickers?category=spot',
   gateio: 'https://api.gateio.ws/api/v4/spot/tickers',
-  coinbase: 'https://api.coinbase.com/api/v3/brokerage/market/products?product_type=SPOT',
+  coinbase: 'https://api.exchange.coinbase.com/products/{id}/ticker',
   bitget: 'https://api.bitget.com/api/v2/spot/market/tickers',
   kraken: 'https://api.kraken.com/0/public/Ticker?pair=XBTUSD,XBTUSDT,ETHUSD,ETHUSDT,SOLUSDT',
   kucoin: 'https://api.kucoin.com/api/v1/market/allTickers',
@@ -38,20 +48,27 @@ export class DirectRestFallbackAdapter implements RestFallbackPort {
   readonly exchange: ExchangeId;
   private readonly normalizer: PairNormalizerService;
   private readonly fetchJson: HttpJsonFetcher;
+  private readonly coinbasePairs: readonly string[];
 
   constructor(
     exchange: ExchangeId,
     options: {
       normalizer?: PairNormalizerService;
       fetchJson?: HttpJsonFetcher;
+      coinbasePairs?: readonly string[];
     } = {},
   ) {
     this.exchange = exchange;
     this.normalizer = options.normalizer ?? new PairNormalizerService();
     this.fetchJson = options.fetchJson ?? defaultHttpJsonFetcher;
+    this.coinbasePairs = options.coinbasePairs ?? DEFAULT_COINBASE_PAIRS;
   }
 
   async fetchAllTickers(): Promise<RestFallbackResult> {
+    if (this.exchange === 'coinbase') {
+      return this.fetchCoinbaseTickers();
+    }
+
     const url = DIRECT_REST_URLS[this.exchange];
     if (!url) {
       throw new Error(`No direct REST URL configured for ${this.exchange}`);
@@ -61,6 +78,68 @@ export class DirectRestFallbackAdapter implements RestFallbackPort {
     const latencyMs = Math.max(0, Date.now() - startMs);
     const ticks = this.parseResponse(payload, Date.now());
     return { ticks, latencyMs };
+  }
+
+  private async fetchCoinbaseTickers(): Promise<RestFallbackResult> {
+    const startMs = Date.now();
+    const results = await Promise.allSettled(
+      this.coinbasePairs.map(async (pair) => {
+        const url = `https://api.exchange.coinbase.com/products/${pair}/ticker`;
+        const payload = await this.fetchJson(url);
+        return { pair, payload };
+      }),
+    );
+
+    const latencyMs = Math.max(0, Date.now() - startMs);
+    const nowMs = Date.now();
+    const ticks: NormalizedTickEvent[] = [];
+    let firstError: unknown = null;
+    let fulfilledCount = 0;
+
+    for (const res of results) {
+      if (res.status === 'fulfilled') {
+        fulfilledCount += 1;
+        const tick = this.parseCoinbaseTicker(res.value.pair, res.value.payload, nowMs);
+        if (tick) {
+          ticks.push(tick);
+        }
+      } else if (firstError === null) {
+        firstError = res.reason;
+      }
+    }
+
+    if (fulfilledCount === 0 && firstError !== null) {
+      throw firstError instanceof Error ? firstError : new Error(String(firstError));
+    }
+
+    return { ticks, latencyMs };
+  }
+
+  private parseCoinbaseTicker(
+    productId: string,
+    payload: unknown,
+    nowMs: number,
+  ): NormalizedTickEvent | null {
+    if (!payload || typeof payload !== 'object') {
+      return null;
+    }
+    const item = payload as Record<string, unknown>;
+    const vol24h = Number(item['volume']);
+    const refPrice = Number(item['price'] ?? item['bid']);
+    return this.buildTick(
+      {
+        rawSymbol: productId,
+        bid: item['bid'],
+        ask: item['ask'],
+        bidQty: 0,
+        askQty: 0,
+        volume24hUsd:
+          Number.isFinite(vol24h) && vol24h >= 0 && Number.isFinite(refPrice) && refPrice > 0
+            ? vol24h * refPrice
+            : null,
+      },
+      nowMs,
+    );
   }
 
   parseResponse(payload: unknown, nowMs: number = Date.now()): NormalizedTickEvent[] {
@@ -113,24 +192,14 @@ export class DirectRestFallbackAdapter implements RestFallbackPort {
           askQty: 0,
           volume24hUsd: item['quote_volume'],
         }));
-      case 'coinbase':
-        return this.parseArrayTickers(
-          (payload as Record<string, unknown>)['products'],
-          nowMs,
-          (item) => {
-            const price = Number(item['price']);
-            const vol24h = Number(item['volume_24h']);
-            return {
-              rawSymbol: item['product_id'],
-              bid: item['price'],
-              ask: item['price'],
-              bidQty: 0,
-              askQty: 0,
-              volume24hUsd:
-                Number.isFinite(price) && Number.isFinite(vol24h) ? price * vol24h : null,
-            };
-          },
-        );
+      case 'coinbase': {
+        const item = payload as Record<string, unknown>;
+        if (typeof item['product_id'] !== 'string') {
+          return [];
+        }
+        const tick = this.parseCoinbaseTicker(item['product_id'], item, nowMs);
+        return tick ? [tick] : [];
+      }
       case 'bitget':
         return this.parseArrayTickers(
           (payload as Record<string, unknown>)['data'],

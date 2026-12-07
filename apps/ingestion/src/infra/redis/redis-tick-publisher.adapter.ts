@@ -10,6 +10,8 @@ import {
 import { type TickPublisherPort } from '../../domain/ports/tick-publisher.port.js';
 import { type HealthReporterPort } from '../../domain/ports/health-reporter.port.js';
 
+const BATCH_CHUNK_SIZE = 200;
+
 export class RedisTickPublisherAdapter implements TickPublisherPort, HealthReporterPort {
   private readonly redis: Redis;
   private readonly ownsConnection: boolean;
@@ -25,21 +27,38 @@ export class RedisTickPublisherAdapter implements TickPublisherPort, HealthRepor
       this.redis = redisOrUrl;
       this.ownsConnection = false;
     }
+
+    this.redis.on('error', (err) => {
+      console.error('[RedisTickPublisher] error:', err.message);
+    });
   }
 
   async publishTick(tick: NormalizedTickEvent): Promise<void> {
-    const validated = NormalizedTickEventSchema.parse(tick);
-    const payload = JSON.stringify(validated);
+    await this.publishBatch([tick]);
+  }
 
-    const pipeline = this.redis.pipeline();
-    pipeline.hset(REDIS_KEYS.TICK_HASH(validated.exchange), validated.pair, payload);
-    pipeline.publish(REDIS_CHANNELS.TICK_UPDATES, payload);
-    const results = await pipeline.exec();
+  async publishBatch(ticks: NormalizedTickEvent[]): Promise<void> {
+    if (ticks.length === 0) {
+      return;
+    }
 
-    if (results) {
-      for (const [err] of results) {
-        if (err) {
-          throw err;
+    for (let i = 0; i < ticks.length; i += BATCH_CHUNK_SIZE) {
+      const chunk = ticks.slice(i, i + BATCH_CHUNK_SIZE);
+      const pipeline = this.redis.pipeline();
+
+      for (const tick of chunk) {
+        const validated = NormalizedTickEventSchema.parse(tick);
+        const payload = JSON.stringify(validated);
+        pipeline.hset(REDIS_KEYS.TICK_HASH(validated.exchange), validated.pair, payload);
+        pipeline.publish(REDIS_CHANNELS.TICK_UPDATES, payload);
+      }
+
+      const results = await pipeline.exec();
+      if (results) {
+        for (const [err] of results) {
+          if (err) {
+            throw err;
+          }
         }
       }
     }

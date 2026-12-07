@@ -11,6 +11,7 @@ interface CryptocomTickerItem {
 }
 
 interface CryptocomWsMessage {
+  id?: unknown;
   method?: unknown;
   result?: {
     instrument_name?: unknown;
@@ -53,6 +54,10 @@ export class CryptocomWsConnector extends BaseWsConnector {
       return [];
     }
     const msg = raw as CryptocomWsMessage;
+    if (msg.method === 'public/heartbeat') {
+      this.sendRaw({ id: msg.id, method: 'public/respond-heartbeat' });
+      return [];
+    }
     const result = msg.result;
     if (
       !result ||

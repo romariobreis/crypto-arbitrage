@@ -20,13 +20,23 @@ export class RedisMetadataCacheAdapter implements MetadataCachePort {
     }
 
     const key = REDIS_KEYS.METADATA_HASH(exchange);
-    const pipeline = this.redis.pipeline();
     const fields: Record<string, string> = {};
     for (const snapshot of snapshots) {
       fields[snapshot.coin] = JSON.stringify(snapshot);
     }
-    pipeline.hset(key, fields);
-    await pipeline.exec();
+
+    const tx = this.redis.multi();
+    tx.del(key);
+    tx.hset(key, fields);
+    const results = await tx.exec();
+    if (!results) {
+      throw new Error(`Redis MULTI transaction aborted for ${key}`);
+    }
+    for (const [err] of results) {
+      if (err) {
+        throw err;
+      }
+    }
   }
 
   async getExchangeMetadata(exchange: ExchangeId): Promise<ExchangeMetadataSnapshot[]> {

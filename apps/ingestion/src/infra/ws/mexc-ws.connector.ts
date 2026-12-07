@@ -1,3 +1,4 @@
+import WebSocket from 'ws';
 import { type NormalizedTickEvent } from '@arb/contracts';
 import { BaseWsConnector, DEFAULT_SUBSCRIBED_PAIRS } from './base-ws.connector.js';
 
@@ -25,7 +26,16 @@ export class MexcWsConnector extends BaseWsConnector {
   }
 
   protected getWsUrl(): string {
-    return 'wss://wbs.mexc.com/ws';
+    return 'wss://wbs-api.mexc.com/ws';
+  }
+
+  protected override shouldIgnoreRawFrame(data: WebSocket.RawData, isBinary: boolean): boolean {
+    if (isBinary) {
+      return true;
+    }
+    const text = typeof data === 'string' ? data : data.toString('utf8');
+    const trimmed = text.trim();
+    return !trimmed.startsWith('{') && !trimmed.startsWith('[');
   }
 
   protected getSubscribeMessages(): unknown[] {

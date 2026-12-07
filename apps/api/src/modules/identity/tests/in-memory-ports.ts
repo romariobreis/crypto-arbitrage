@@ -82,6 +82,7 @@ export class InMemoryUserRepository implements UserRepositoryPort {
     const updated: UserEntity = {
       ...user,
       googleId,
+      passwordHash: null,
       avatarUrl: avatarUrl ?? user.avatarUrl,
       updatedAt: new Date(),
     };
@@ -157,8 +158,13 @@ export class InMemoryRefreshTokenRepository implements RefreshTokenRepositoryPor
     oldTokenId: string,
     newToken: CreateRefreshTokenInput,
     revokedAt: Date,
-  ): Promise<RefreshTokenEntity> {
-    await this.revokeById(oldTokenId, revokedAt);
+  ): Promise<RefreshTokenEntity | null> {
+    const existing = this.tokens.get(oldTokenId);
+    if (!existing || existing.revokedAt !== null) {
+      await this.revokeFamily(newToken.familyId, revokedAt);
+      return null;
+    }
+    this.tokens.set(oldTokenId, { ...existing, revokedAt });
     return this.create(newToken);
   }
 }

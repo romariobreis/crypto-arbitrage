@@ -1,4 +1,7 @@
-import { InvalidCredentialsError } from '../../domain/errors/identity.errors.js';
+import {
+  InvalidCredentialsError,
+  OAuthAccountConflictError,
+} from '../../domain/errors/identity.errors.js';
 import type { RefreshTokenRepositoryPort } from '../../domain/ports/refresh-token-repository.port.js';
 import type { TokenServicePort } from '../../domain/ports/token-service.port.js';
 import type { UserRepositoryPort } from '../../domain/ports/user-repository.port.js';
@@ -30,6 +33,9 @@ export class LoginWithGoogleUseCase {
     if (!user) {
       const existingByEmail = await this.userRepo.findByEmail(email);
       if (existingByEmail) {
+        if (existingByEmail.googleId && existingByEmail.googleId !== input.googleId) {
+          throw new OAuthAccountConflictError();
+        }
         user = await this.userRepo.linkGoogleAccount(
           existingByEmail.id,
           input.googleId,

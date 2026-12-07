@@ -4,6 +4,7 @@ import { type ConservativeFallbackProviderPort } from '../../domain/ports/exchan
 
 export const DEFAULT_TAKER_RATE = 0.001;
 export const DEFAULT_WITHDRAWAL_USD = 5.0;
+const USD_STABLECOINS = new Set(['USDT', 'USDC', 'DAI', 'FDUSD', 'TUSD']);
 
 interface FallbackCoinSpec {
   coin: string;
@@ -103,17 +104,25 @@ export class ConservativeFallbackTable implements ConservativeFallbackProviderPo
     previousSnapshots?: readonly ExchangeMetadataSnapshot[],
   ): ExchangeMetadataSnapshot[] {
     if (previousSnapshots && previousSnapshots.length > 0) {
-      return previousSnapshots.map((snapshot) => ({
-        exchange,
-        coin: snapshot.coin,
-        takerFeeRate: Math.max(snapshot.takerFeeRate, this.defaultTakerRate),
-        estimated: true,
-        networks: snapshot.networks.map((net): NetworkMetadata => ({
-          ...net,
-          withdrawFee: net.withdrawFee > 0 ? net.withdrawFee : this.defaultWithdrawalUsd,
-        })),
-        updatedAtMs,
-      }));
+      return previousSnapshots.map((snapshot) => {
+        const isUsdStablecoin = USD_STABLECOINS.has(snapshot.coin.toUpperCase());
+        return {
+          exchange,
+          coin: snapshot.coin,
+          takerFeeRate: Math.max(snapshot.takerFeeRate, this.defaultTakerRate),
+          estimated: true,
+          networks: snapshot.networks.map((net): NetworkMetadata => ({
+            ...net,
+            withdrawFee:
+              net.withdrawFee > 0
+                ? net.withdrawFee
+                : isUsdStablecoin
+                  ? this.defaultWithdrawalUsd
+                  : 0,
+          })),
+          updatedAtMs,
+        };
+      });
     }
 
     return CONSERVATIVE_COIN_TABLE.map((spec) => ({

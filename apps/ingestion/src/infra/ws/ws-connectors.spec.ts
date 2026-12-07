@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import WebSocket from 'ws';
 import { EXCHANGE_IDS } from '@arb/domain';
 import { NormalizedTickEventSchema } from '@arb/contracts';
 import { computeReconnectDelayMs } from './base-ws.connector.js';
@@ -132,6 +133,50 @@ describe('WS Connectors (Batch 1 & Batch 2)', () => {
         expect(connector.parseMessage({ type: 'welcome' })).toEqual([]);
         expect(connector.parseMessage({ method: 'public/heartbeat' })).toEqual([]);
       }
+    });
+
+    it('Kraken subscribes with v2 BTC/USD and BTC/USDT symbols (not XBT)', () => {
+      const connector = new KrakenWsConnector(['BTC-USD', 'BTC-USDT', 'ETH-USDT']);
+      const msgs = (
+        connector as unknown as {
+          getSubscribeMessages: () => Array<{ params: { symbol: string[] } }>;
+        }
+      ).getSubscribeMessages();
+      expect(msgs[0]?.params.symbol).toEqual(['BTC/USD', 'BTC/USDT', 'ETH/USDT']);
+    });
+
+    it('Crypto.com echoes server id on public/heartbeat', () => {
+      const connector = new CryptocomWsConnector();
+      const sendSpy = vi.fn();
+      (connector as unknown as { ws: { readyState: number; send: (data: string) => void } }).ws = {
+        readyState: WebSocket.OPEN,
+        send: sendSpy,
+      };
+
+      const ticks = connector.parseMessage({ id: 987654, method: 'public/heartbeat' });
+      expect(ticks).toEqual([]);
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(sendSpy.mock.calls[0]![0] as string)).toEqual({
+        id: 987654,
+        method: 'public/respond-heartbeat',
+      });
+    });
+
+    it('MEXC uses wbs-api.mexc.com/ws and ignores non-JSON/binary frames without throwing', () => {
+      const connector = new MexcWsConnector();
+      const url = (connector as unknown as { getWsUrl: () => string }).getWsUrl();
+      expect(url).toBe('wss://wbs-api.mexc.com/ws');
+
+      const shouldIgnore = (
+        connector as unknown as {
+          shouldIgnoreRawFrame: (data: Buffer | string, isBinary: boolean) => boolean;
+        }
+      ).shouldIgnoreRawFrame.bind(connector);
+
+      expect(shouldIgnore(Buffer.from([0x08, 0x01, 0x12]), true)).toBe(true);
+      expect(shouldIgnore('not-json-frame', false)).toBe(true);
+      expect(shouldIgnore('{"c":"spot@public.bookTicker.v3.api@BTCUSDT"}', false)).toBe(false);
+      expect(connector.parseMessage('not-json')).toEqual([]);
     });
   });
 });

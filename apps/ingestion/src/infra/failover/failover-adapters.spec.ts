@@ -113,7 +113,7 @@ describe('REST Failover Adapters', () => {
           },
         ],
       ],
-      ['coinbase', { products: [{ product_id: 'BTC-USD', price: '95000', volume_24h: '5000' }] }],
+      ['coinbase', { bid: '95000', ask: '95001', volume: '5000', price: '95000.5' }],
       [
         'bitget',
         {
@@ -170,8 +170,13 @@ describe('REST Failover Adapters', () => {
     ] as const;
 
     it.each(restPayloads)('%s parses direct REST ticker response', async (exchange, payload) => {
+      const requestedUrls: string[] = [];
       const adapter = new DirectRestFallbackAdapter(exchange, {
-        fetchJson: async () => payload,
+        coinbasePairs: ['BTC-USD'],
+        fetchJson: async (url) => {
+          requestedUrls.push(url);
+          return payload;
+        },
       });
 
       const result = await adapter.fetchAllTickers();
@@ -179,6 +184,12 @@ describe('REST Failover Adapters', () => {
       const tick = result.ticks[0]!;
       expect(tick.exchange).toBe(exchange);
       expect(tick.source).toBe('direct_rest_fallback');
+      expect(tick.bid).not.toBe(tick.ask);
+      if (exchange === 'coinbase') {
+        expect(requestedUrls).toEqual([
+          'https://api.exchange.coinbase.com/products/BTC-USD/ticker',
+        ]);
+      }
       expect(NormalizedTickEventSchema.safeParse(tick).success).toBe(true);
     });
   });

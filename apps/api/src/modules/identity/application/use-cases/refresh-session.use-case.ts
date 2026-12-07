@@ -50,7 +50,7 @@ export class RefreshSessionUseCase {
     const newTokenHash = this.tokenService.hashOpaqueToken(rawRefreshToken);
     const expiresAt = new Date(now.getTime() + REFRESH_TOKEN_TTL_MS);
 
-    await this.refreshTokenRepo.rotate(
+    const rotated = await this.refreshTokenRepo.rotate(
       existing.id,
       {
         userId: user.id,
@@ -60,6 +60,9 @@ export class RefreshSessionUseCase {
       },
       now,
     );
+    if (!rotated) {
+      throw new RefreshTokenReuseDetectedError();
+    }
 
     const accessToken = await this.tokenService.signAccessToken({
       sub: user.id,

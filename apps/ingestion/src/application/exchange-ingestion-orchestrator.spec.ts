@@ -100,6 +100,9 @@ describe('ExchangeIngestionOrchestrator', () => {
       publishTick: async (tick) => {
         publishedTicks.push(tick);
       },
+      publishBatch: async (ticks) => {
+        publishedTicks.push(...ticks);
+      },
       close: async () => {},
     };
 
@@ -132,9 +135,10 @@ describe('ExchangeIngestionOrchestrator', () => {
     expect(volumeUpdates.length).toBeGreaterThanOrEqual(1);
     expect(volumeUpdates[0]?.get('BTC-USDT')).toBe(2_500_000);
 
-    // 1. Primary WS tick -> healthy
+    // 1. Primary WS tick -> healthy (wait >25ms for micro-batch flush)
     wsCallback!(makeTick('binance', 'ws_direct', clock.nowMs()));
     await orchestrator.runHealthAndFailoverTick();
+    await new Promise((resolve) => setTimeout(resolve, 40));
     expect(healthReports.at(-1)?.status).toBe('healthy');
     expect(healthReports.at(-1)?.activeSource).toBe('ws_direct');
     expect(publishedTicks).toHaveLength(1);
@@ -207,7 +211,11 @@ describe('ExchangeIngestionOrchestrator', () => {
         { exchange: 'okx', primary: failingPrimary },
         { exchange: 'binance', primary: healthyPrimary },
       ],
-      publisher: { publishTick: async () => {}, close: async () => {} },
+      publisher: {
+        publishTick: async () => {},
+        publishBatch: async () => {},
+        close: async () => {},
+      },
       healthReporter: { reportHealth: async () => {} },
       logger,
     });
@@ -216,6 +224,167 @@ describe('ExchangeIngestionOrchestrator', () => {
     expect(logger.error).toHaveBeenCalledTimes(1);
     expect(orchestrator.getExchangeState('binance')).not.toBeNull();
     expect(orchestrator.getExchangeState('unknown' as never)).toBeNull();
+    await orchestrator.stop();
+  });
+
+  it('coalesces WS ticks per exchange:pair in a 25ms micro-batch and flushes remaining on stop()', async () => {
+    const { clock } = createFakeClock(1_000);
+    const batches: NormalizedTickEvent[][] = [];
+    let wsCallback: ((tick: NormalizedTickEvent) => void) | null = null;
+
+    const primary: MarketDataSourcePort = {
+      exchange: 'binance',
+      start: async (onTick) => {
+        wsCallback = onTick;
+      },
+      stop: async () => {},
+      getLastTickAtMs: () => null,
+    };
+
+    const closeSpy = vi.fn(async () => {});
+    const orchestrator = new ExchangeIngestionOrchestrator({
+      bundles: [{ exchange: 'binance', primary }],
+      publisher: {
+        publishTick: async () => {},
+        publishBatch: async (ticks) => {
+          batches.push(ticks);
+        },
+        close: closeSpy,
+      },
+      healthReporter: { reportHealth: async () => {} },
+      clock,
+    });
+
+    await orchestrator.start();
+
+    // Two ticks for BTC-USDT within 25ms -> coalesced to latest; one for ETH-USDT
+    wsCallback!({ ...makeTick('binance', 'ws_direct', 1_000), bid: 95000 });
+    wsCallback!({ ...makeTick('binance', 'ws_direct', 1_010), bid: 95010 });
+    wsCallback!({ ...makeTick('binance', 'ws_direct', 1_015), pair: 'ETH-USDT', bid: 3400 });
+
+    // Not flushed yet synchronously
+    expect(batches).toHaveLength(0);
+
+    // Wait >25ms for micro-batch flush
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(batches).toHaveLength(1);
+    expect(batches[0]).toHaveLength(2);
+    expect(batches[0]?.find((t) => t.pair === 'BTC-USDT')?.bid).toBe(95010);
+
+    // Emit another tick and call stop() concurrently twice -> flushes on stop and closes once
+    wsCallback!({ ...makeTick('binance', 'ws_direct', 1_050), bid: 95020 });
+    await Promise.all([orchestrator.stop(), orchestrator.stop()]);
+    expect(batches).toHaveLength(2);
+    expect(batches[1]?.[0]?.bid).toBe(95020);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats empty CCXT fallback response as failure and prunes stale pairs after 5m in ws_direct', async () => {
+    const { clock, advance } = createFakeClock(1_000);
+    const healthReports: ExchangeHealth[] = [];
+    let wsCallback: ((tick: NormalizedTickEvent) => void) | null = null;
+
+    const primary: MarketDataSourcePort = {
+      exchange: 'okx',
+      start: async (onTick) => {
+        wsCallback = onTick;
+      },
+      stop: async () => {},
+      getLastTickAtMs: () => null,
+      getWsState: () => 'connected',
+    };
+
+    const ccxtFallback: RestFallbackPort = {
+      exchange: 'okx',
+      fetchAllTickers: async () => ({ ticks: [], latencyMs: 10 }),
+    };
+
+    const directFallback: RestFallbackPort = {
+      exchange: 'okx',
+      fetchAllTickers: async () => ({
+        ticks: [makeTick('okx', 'direct_rest_fallback', clock.nowMs())],
+        latencyMs: 15,
+      }),
+    };
+
+    const orchestrator = new ExchangeIngestionOrchestrator({
+      bundles: [{ exchange: 'okx', primary, ccxtFallback, directFallback }],
+      publisher: {
+        publishTick: async () => {},
+        publishBatch: async () => {},
+        close: async () => {},
+      },
+      healthReporter: {
+        reportHealth: async (h) => {
+          healthReports.push(h);
+        },
+      },
+      clock,
+      options: {
+        failoverConfig: { ccxtConsecutiveFailuresThreshold: 1 },
+      },
+    });
+
+    await orchestrator.start();
+
+    // Emit two pairs on WS; let one go stale > 5 minutes while keeping BTC-USDT fresh
+    wsCallback!({ ...makeTick('okx', 'ws_direct', clock.nowMs()), pair: 'ETH-USDT' });
+    advance(301_000);
+    wsCallback!(makeTick('okx', 'ws_direct', clock.nowMs()));
+    await orchestrator.runHealthAndFailoverTick();
+    expect(healthReports.at(-1)?.symbolCount).toBe(1);
+
+    // Stall >15s -> ccxt_rest_fallback returns 0 ticks -> escalates immediately to direct_rest_fallback
+    advance(16_000);
+    await orchestrator.runHealthAndFailoverTick();
+    expect(orchestrator.getExchangeState('okx')?.activeSource).toBe('direct_rest_fallback');
+
+    await orchestrator.stop();
+  });
+
+  it('logs and survives publisher, health reporter, and volume refresh errors', async () => {
+    const { clock } = createFakeClock(1_000);
+    let wsCallback: ((tick: NormalizedTickEvent) => void) | null = null;
+
+    const primary: MarketDataSourcePort = {
+      exchange: 'binance',
+      start: async (onTick) => {
+        wsCallback = onTick;
+      },
+      stop: async () => {},
+      getLastTickAtMs: () => null,
+      updateVolumeCache: () => {},
+    };
+
+    const directFallback: RestFallbackPort = {
+      exchange: 'binance',
+      fetchAllTickers: async () => {
+        throw new Error('volume fetch failed');
+      },
+    };
+
+    const orchestrator = new ExchangeIngestionOrchestrator({
+      bundles: [{ exchange: 'binance', primary, directFallback }],
+      publisher: {
+        publishTick: async () => {},
+        publishBatch: async () => {
+          throw new Error('redis down');
+        },
+        close: async () => {},
+      },
+      healthReporter: {
+        reportHealth: async () => {
+          throw new Error('health write failed');
+        },
+      },
+      clock,
+    });
+
+    await orchestrator.start();
+    wsCallback!(makeTick('binance', 'ws_direct', clock.nowMs()));
+    await expect(orchestrator.flushWsBatch()).resolves.toBeUndefined();
+    await expect(orchestrator.runHealthAndFailoverTick()).resolves.toBeUndefined();
+    await expect(orchestrator.refreshAllVolumes()).resolves.toBeUndefined();
     await orchestrator.stop();
   });
 });

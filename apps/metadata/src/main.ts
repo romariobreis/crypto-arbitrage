@@ -69,6 +69,9 @@ async function main(): Promise<void> {
 
   const prisma = createPrismaClient();
   const redis = new Redis(env.REDIS_URL);
+  redis.on('error', (err) => {
+    console.error('[MetadataRedis] error:', err.message);
+  });
 
   const normalizer = new NetworkNormalizerService();
   const source = new CcxtMetadataAdapter(normalizer, clock, logger);

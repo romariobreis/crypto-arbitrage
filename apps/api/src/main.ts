@@ -7,7 +7,10 @@ import { loadApiEnv } from './config/env.js';
 
 async function bootstrap(): Promise<void> {
   const env = loadApiEnv();
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter());
+  const app = await NestFactory.create<NestFastifyApplication>(
+    AppModule,
+    new FastifyAdapter({ trustProxy: true }),
+  );
 
   await app.register(fastifyCookie);
 

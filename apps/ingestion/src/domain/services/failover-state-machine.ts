@@ -47,6 +47,10 @@ export class FailoverStateMachine {
   }
 
   onWsTick(nowMs: number): void {
+    if (this.lastWsTickAtMs !== null && nowMs - this.lastWsTickAtMs > this.config.staleAfterMs) {
+      this.wsStableSinceMs = null;
+    }
+
     this.lastWsTickAtMs = nowMs;
     this.lastAnyTickAtMs = nowMs;
 

@@ -114,6 +114,18 @@ export abstract class BaseWsConnector implements MarketDataSourcePort {
     return 20_000;
   }
 
+  protected shouldIgnoreRawFrame(data: WebSocket.RawData, isBinary: boolean): boolean {
+    void data;
+    void isBinary;
+    return false;
+  }
+
+  protected sendRaw(payload: string | object): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(typeof payload === 'string' ? payload : JSON.stringify(payload));
+    }
+  }
+
   protected buildTick(params: {
     rawSymbol: string;
     bid: unknown;
@@ -228,7 +240,10 @@ export abstract class BaseWsConnector implements MarketDataSourcePort {
       this.startHeartbeat(socket);
     });
 
-    socket.on('message', (data: WebSocket.RawData) => {
+    socket.on('message', (data: WebSocket.RawData, isBinary: boolean) => {
+      if (this.shouldIgnoreRawFrame(data, isBinary)) {
+        return;
+      }
       const text = typeof data === 'string' ? data : data.toString('utf8');
       if (text === 'pong' || text === 'ping') {
         if (text === 'ping' && socket.readyState === WebSocket.OPEN) {

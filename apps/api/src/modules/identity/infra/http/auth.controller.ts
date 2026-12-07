@@ -29,6 +29,7 @@ import {
   EmailAlreadyExistsError,
   InvalidCredentialsError,
   InvalidRefreshTokenError,
+  OAuthAccountConflictError,
   RefreshTokenReuseDetectedError,
 } from '../../domain/errors/identity.errors.js';
 import {
@@ -131,11 +132,21 @@ export class AuthController {
   async googleCallback(
     @Query('code') code: string | undefined,
     @Query('state') state: string | undefined,
+    @Query('error') oauthError: string | undefined,
     @Req() request: FastifyRequest,
     @Res() reply: FastifyReply,
   ): Promise<void> {
     const cookieState = request.cookies[OAUTH_STATE_COOKIE_NAME];
-    reply.clearCookie(OAUTH_STATE_COOKIE_NAME, { path: '/v1/auth/google' });
+    reply.clearCookie(OAUTH_STATE_COOKIE_NAME, {
+      httpOnly: true,
+      secure: process.env['NODE_ENV'] === 'production',
+      sameSite: 'lax',
+      path: '/v1/auth/google',
+    });
+
+    if (oauthError) {
+      throw new UnauthorizedException(`Google OAuth error: ${oauthError}`);
+    }
 
     if (!code || !state || !cookieState || state !== cookieState) {
       throw new BadRequestException('Invalid Google OAuth callback state');
@@ -145,14 +156,18 @@ export class AuthController {
     try {
       const session = await this.loginWithGoogle.execute(profile);
       this.setRefreshCookie(reply, session.refreshToken);
-      const frontendUrl =
+      const rawFrontendUrl =
         process.env['FRONTEND_URL'] ??
         process.env['CORS_ORIGINS']?.split(',')[0]?.trim() ??
         'http://localhost:5173';
+      const frontendUrl = rawFrontendUrl.replace(/\/+$/, '');
       reply.status(HttpStatus.FOUND).redirect(`${frontendUrl}/auth/callback`);
     } catch (error) {
       if (error instanceof InvalidCredentialsError) {
         throw new UnauthorizedException(error.message);
+      }
+      if (error instanceof OAuthAccountConflictError) {
+        throw new ConflictException(error.message);
       }
       throw error;
     }
@@ -218,6 +233,9 @@ export class AuthController {
 
   private clearRefreshCookie(reply: FastifyReply): void {
     reply.clearCookie(REFRESH_COOKIE_NAME, {
+      httpOnly: true,
+      secure: process.env['NODE_ENV'] === 'production',
+      sameSite: 'lax',
       path: '/v1/auth',
     });
   }

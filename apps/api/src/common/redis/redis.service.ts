@@ -10,6 +10,9 @@ export class RedisService implements OnModuleDestroy {
       lazyConnect: true,
       maxRetriesPerRequest: 2,
     });
+    this.client.on('error', (err) => {
+      console.error('[RedisService] error:', err.message);
+    });
   }
 
   async ping(): Promise<string> {

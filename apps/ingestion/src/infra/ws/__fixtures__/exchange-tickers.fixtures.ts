@@ -83,7 +83,7 @@ export const KRAKEN_TICKER_FIXTURE = {
   type: 'update',
   data: [
     {
-      symbol: 'XBT/USDT',
+      symbol: 'BTC/USDT',
       bid: 95000.0,
       bid_qty: 1.2,
       ask: 95002.0,

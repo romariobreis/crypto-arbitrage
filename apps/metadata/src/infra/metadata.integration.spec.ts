@@ -8,10 +8,10 @@ import { RedisMetadataCacheAdapter } from './redis/redis-metadata-cache.adapter.
 const hasInfra = Boolean(process.env.DATABASE_URL && process.env.REDIS_URL);
 
 describe.skipIf(!hasInfra)('Metadata Postgres + Redis integration', () => {
-  const prisma = createPrismaClient();
-  const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
-  const repository = new PrismaMetadataRepository(prisma);
-  const cache = new RedisMetadataCacheAdapter(redis);
+  let prisma: ReturnType<typeof createPrismaClient>;
+  let redis: Redis;
+  let repository: PrismaMetadataRepository;
+  let cache: RedisMetadataCacheAdapter;
 
   const testExchange = 'cryptocom' as const;
   const testCoin = 'TESTMETA';
@@ -36,10 +36,21 @@ describe.skipIf(!hasInfra)('Metadata Postgres + Redis integration', () => {
   };
 
   beforeAll(async () => {
-    await prisma.$connect();
+    if (!hasInfra) {
+      return;
+    }
+    prisma = createPrismaClient();
+    redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', { lazyConnect: true });
+    redis.on('error', () => {});
+    repository = new PrismaMetadataRepository(prisma);
+    cache = new RedisMetadataCacheAdapter(redis);
+    await Promise.all([prisma.$connect(), redis.connect()]);
   });
 
   afterAll(async () => {
+    if (!hasInfra || !prisma || !redis) {
+      return;
+    }
     await prisma.exchangeCoinMetadata.deleteMany({
       where: { exchange: testExchange, coin: testCoin },
     });
