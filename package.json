@@ -4,6 +4,8 @@
   "packageManager": "pnpm@9.15.4",
   "scripts": {
     "build": "turbo run build",
+    "dev:all": "node scripts/dev-up.mjs",
+    "dev:mock": "node scripts/dev-up.mjs --mock",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "test": "turbo run test",
