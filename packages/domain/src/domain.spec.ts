@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  EXCHANGE_IDS,
-  formatNormalizedPair,
-  isExchangeId,
-  parseNormalizedPair,
-} from './index.js';
+import { EXCHANGE_IDS, formatNormalizedPair, isExchangeId, parseNormalizedPair } from './index.js';
 
 describe('@arb/domain', () => {
   describe('EXCHANGE_IDS', () => {

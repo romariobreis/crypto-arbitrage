@@ -12,5 +12,8 @@ export interface Logger {
 
 export interface EventBus {
   publish<T>(channel: string, payload: T): Promise<void>;
-  subscribe<T>(channel: string, handler: (payload: T) => void | Promise<void>): Promise<() => Promise<void>>;
+  subscribe<T>(
+    channel: string,
+    handler: (payload: T) => void | Promise<void>,
+  ): Promise<() => Promise<void>>;
 }

@@ -117,7 +117,11 @@ describe('@arb/contracts', () => {
 
     it('rejects malformed opportunity events', () => {
       expect(() =>
-        OpportunityEventSchema.parse({ ...validOpp, executable: false, infeasibleReason: 'UNKNOWN' }),
+        OpportunityEventSchema.parse({
+          ...validOpp,
+          executable: false,
+          infeasibleReason: 'UNKNOWN',
+        }),
       ).toThrow();
     });
   });
@@ -138,9 +142,7 @@ describe('@arb/contracts', () => {
         updatedAtMs: 1733570000000,
       };
       expect(ExchangeHealthSchema.parse(validHealth)).toEqual(validHealth);
-      expect(() =>
-        ExchangeHealthSchema.parse({ ...validHealth, status: 'broken' }),
-      ).toThrow();
+      expect(() => ExchangeHealthSchema.parse({ ...validHealth, status: 'broken' })).toThrow();
     });
   });
 });
