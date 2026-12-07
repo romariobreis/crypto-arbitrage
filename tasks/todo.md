@@ -63,13 +63,13 @@ Plan: [plan.md](./plan.md)
 ### Task 4: Create `infra/docker-compose.dev.yml`, `@arb/database` base Prisma setup & PR CI workflow
 **Description:** Set up `infra/docker-compose.dev.yml` (PostgreSQL 16 + Redis 7 with healthchecks), `packages/database` (Prisma 6 schema + initial migration + shared client export), and `.github/workflows/ci.yml` running lint, typecheck, build, and tests on PRs.
 **Acceptance criteria:**
-- [ ] `docker compose -f infra/docker-compose.dev.yml up -d` starts Postgres 16 and Redis 7 in `healthy` state. *(Pending: Docker Desktop daemon not running)*
-- [x] `pnpm --filter @arb/database prisma:generate` and `prisma:validate` succeed; `prisma:migrate:dev` pending Docker Desktop.
+- [x] `docker compose -f infra/docker-compose.dev.yml up -d` starts Postgres 16 and Redis 7 in `healthy` state.
+- [x] `pnpm --filter @arb/database prisma:generate` and `prisma:migrate:dev` succeed against local Postgres.
 - [x] `.github/workflows/ci.yml` defines `lint`, `typecheck`, `build`, and `test` jobs on `pull_request`.
 **Verification:**
 - [x] Tests pass: `pnpm -r --if-present run test -- --coverage`
 - [x] Build succeeds: `pnpm turbo run build typecheck lint`
-- [ ] Manual check: `docker compose -f infra/docker-compose.dev.yml ps` shows both services `healthy`. *(Pending: Docker Desktop)*
+- [x] Manual check: `docker compose -f infra/docker-compose.dev.yml ps` shows both services `healthy`.
 **Dependencies:** Task 3
 **Files likely touched:**
 - `infra/docker-compose.dev.yml`
@@ -81,7 +81,7 @@ Plan: [plan.md](./plan.md)
 ### Checkpoint 1: After Tasks 1–4 (Foundation)
 - [x] `pnpm turbo run build typecheck lint` + `pnpm -r --if-present run test -- --coverage` exits `0`
 - [x] `@arb/domain`, `@arb/contracts`, `@arb/config` coverage ≥ 90%
-- [ ] Local Postgres 16 + Redis 7 healthy and Prisma initial migration applied *(Pending: start Docker Desktop)*
+- [x] Local Postgres 16 + Redis 7 healthy and Prisma initial migration applied
 
 ---
 
