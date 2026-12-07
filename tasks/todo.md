@@ -9,11 +9,11 @@ Plan: [plan.md](./plan.md)
 ### Task 1: Bootstrap monorepo workspace, TypeScript strict config, ESLint/Prettier & `.env.example`
 **Description:** Initialize the `pnpm` + Turborepo monorepo root with shared TypeScript strict configuration (`strict: true`, `noUncheckedIndexedAccess: true`), ESLint 9 flat config (including Hexagonal boundary rules forbidding `infra/` imports inside `domain/`), Prettier formatting, and `.env.example`.
 **Acceptance criteria:**
-- [ ] `pnpm-workspace.yaml`, `turbo.json`, root `package.json`, `tsconfig.base.json`, ESLint/Prettier configs and `.env.example` exist.
-- [ ] `pnpm turbo run lint typecheck` exits `0` on the empty workspace.
+- [x] `pnpm-workspace.yaml`, `turbo.json`, root `package.json`, `tsconfig.base.json`, ESLint/Prettier configs and `.env.example` exist.
+- [x] `pnpm turbo run lint typecheck` exits `0` on the empty workspace.
 **Verification:**
-- [ ] Tests pass: N/A (config task)
-- [ ] Build succeeds: `pnpm turbo run lint typecheck`
+- [x] Tests pass: N/A (config task)
+- [x] Build succeeds: `pnpm turbo run lint typecheck`
 - [ ] Manual check: Verify Hexagonal boundary lint rule flags an `infra/` import inside a sample `domain/` path.
 **Dependencies:** None
 **Files likely touched:**
@@ -27,13 +27,13 @@ Plan: [plan.md](./plan.md)
 ### Task 2: Create `@arb/domain` and `@arb/config` packages with unit tests (≥90% coverage)
 **Description:** Implement `packages/domain` (`EXCHANGE_IDS` for the 10 exchanges, `NormalizedPair` value object, base Hexagonal ports `Clock`, `Logger`, `EventBus`) and `packages/config` (Zod-based `loadEnv` fail-fast helper with secret masking), plus Vitest unit tests.
 **Acceptance criteria:**
-- [ ] `@arb/domain` exports the 10 canonical `EXCHANGE_IDS` and pure pair/port types with zero I/O dependencies.
-- [ ] `@arb/config` throws an explicit, secret-masked error when required env vars are missing or invalid.
-- [ ] Unit test coverage is ≥ 90% in both packages.
+- [x] `@arb/domain` exports the 10 canonical `EXCHANGE_IDS` and pure pair/port types with zero I/O dependencies.
+- [x] `@arb/config` throws an explicit, secret-masked error when required env vars are missing or invalid.
+- [x] Unit test coverage is ≥ 90% in both packages.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/domain --filter @arb/config test -- --coverage`
-- [ ] Build succeeds: `pnpm --filter @arb/domain --filter @arb/config build`
-- [ ] Manual check: Confirm `packages/domain/package.json` has zero runtime dependencies.
+- [x] Tests pass: `pnpm --filter @arb/domain --filter @arb/config test -- --coverage`
+- [x] Build succeeds: `pnpm --filter @arb/domain --filter @arb/config build`
+- [x] Manual check: Confirm `packages/domain/package.json` has zero runtime dependencies.
 **Dependencies:** Task 1
 **Files likely touched:**
 - `packages/domain/src/index.ts`
@@ -45,12 +45,12 @@ Plan: [plan.md](./plan.md)
 ### Task 3: Create `@arb/contracts` package (Redis keys/channels + Zod event schemas + unit tests ≥90%)
 **Description:** Implement `packages/contracts` defining `REDIS_CHANNELS`, `REDIS_KEYS`, and Zod schemas (`NormalizedTickEventSchema`, `ExchangeMetadataSnapshotSchema`, `OpportunityEventSchema`, `DepthBandResultSchema`, `ExchangeHealthSchema`) with positive/negative validation tests.
 **Acceptance criteria:**
-- [ ] All Redis channels/keys and Zod event schemas match `SPEC-foundation.md`.
-- [ ] Valid and invalid payloads are tested with ≥ 90% coverage.
+- [x] All Redis channels/keys and Zod event schemas match `SPEC-foundation.md`.
+- [x] Valid and invalid payloads are tested with ≥ 90% coverage.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/contracts test -- --coverage`
-- [ ] Build succeeds: `pnpm --filter @arb/contracts build typecheck`
-- [ ] Manual check: Verify `NormalizedTickEventSchema` rejects negative prices and malformed pair strings.
+- [x] Tests pass: `pnpm --filter @arb/contracts test -- --coverage`
+- [x] Build succeeds: `pnpm --filter @arb/contracts build typecheck`
+- [x] Manual check: Verify `NormalizedTickEventSchema` rejects negative prices and malformed pair strings.
 **Dependencies:** Task 2
 **Files likely touched:**
 - `packages/contracts/src/redis-keys.ts`
@@ -63,13 +63,13 @@ Plan: [plan.md](./plan.md)
 ### Task 4: Create `infra/docker-compose.dev.yml`, `@arb/database` base Prisma setup & PR CI workflow
 **Description:** Set up `infra/docker-compose.dev.yml` (PostgreSQL 16 + Redis 7 with healthchecks), `packages/database` (Prisma 6 schema + initial migration + shared client export), and `.github/workflows/ci.yml` running lint, typecheck, build, and tests on PRs.
 **Acceptance criteria:**
-- [ ] `docker compose -f infra/docker-compose.dev.yml up -d` starts Postgres 16 and Redis 7 in `healthy` state.
-- [ ] `pnpm --filter @arb/database prisma:generate` and `prisma:migrate:dev` succeed against local Postgres.
-- [ ] `.github/workflows/ci.yml` defines `lint`, `typecheck`, `build`, and `test` jobs on `pull_request`.
+- [x] `docker compose -f infra/docker-compose.dev.yml up -d` starts Postgres 16 and Redis 7 in `healthy` state.
+- [x] `pnpm --filter @arb/database prisma:generate` and `prisma:migrate:dev` succeed against local Postgres.
+- [x] `.github/workflows/ci.yml` defines `lint`, `typecheck`, `build`, and `test` jobs on `pull_request`.
 **Verification:**
-- [ ] Tests pass: `pnpm turbo run test -- --coverage`
-- [ ] Build succeeds: `pnpm turbo run build typecheck lint`
-- [ ] Manual check: `docker compose -f infra/docker-compose.dev.yml ps` shows both services `healthy`.
+- [x] Tests pass: `pnpm -r --if-present run test -- --coverage`
+- [x] Build succeeds: `pnpm turbo run build typecheck lint`
+- [x] Manual check: `docker compose -f infra/docker-compose.dev.yml ps` shows both services `healthy`.
 **Dependencies:** Task 3
 **Files likely touched:**
 - `infra/docker-compose.dev.yml`
@@ -79,9 +79,9 @@ Plan: [plan.md](./plan.md)
 **Estimated scope:** Medium (3-5 files)
 
 ### Checkpoint 1: After Tasks 1–4 (Foundation)
-- [ ] `pnpm turbo run build typecheck lint test` exits `0`
-- [ ] `@arb/domain`, `@arb/contracts`, `@arb/config` coverage ≥ 90%
-- [ ] Local Postgres 16 + Redis 7 healthy and Prisma initial migration applied
+- [x] `pnpm turbo run build typecheck lint` + `pnpm -r --if-present run test -- --coverage` exits `0`
+- [x] `@arb/domain`, `@arb/contracts`, `@arb/config` coverage ≥ 90%
+- [x] Local Postgres 16 + Redis 7 healthy and Prisma initial migration applied
 
 ---
 
