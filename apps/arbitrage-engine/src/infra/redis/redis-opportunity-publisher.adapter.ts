@@ -10,7 +10,15 @@ import { type OpportunityPublisherPort } from '../../domain/ports/opportunity-pu
 export class RedisOpportunityPublisherAdapter implements OpportunityPublisherPort {
   private readonly publishedIdsByPair = new Map<string, string[]>();
 
-  constructor(private readonly redis: Redis) {}
+  constructor(
+    private readonly redis: Redis,
+    private readonly nowMs: () => number = () => Date.now(),
+  ) {}
+
+  async reconcileOnStart(): Promise<void> {
+    this.publishedIdsByPair.clear();
+    await this.redis.del(REDIS_KEYS.OPPORTUNITIES_HASH);
+  }
 
   async publishPairOpportunities(pair: string, opportunities: OpportunityEvent[]): Promise<void> {
     const validated = opportunities.map((opp) => OpportunityEventSchema.parse(opp));
@@ -35,7 +43,7 @@ export class RedisOpportunityPublisherAdapter implements OpportunityPublisherPor
       pair,
       opportunities: validated,
       removedIds,
-      updatedAtMs: Date.now(),
+      updatedAtMs: this.nowMs(),
     });
     multi.publish(REDIS_CHANNELS.OPPORTUNITY_UPDATES, eventPayload);
 

@@ -47,11 +47,12 @@ describe('RouteEvaluatorService & ArbitrageCalculatorService', () => {
     defaultWithdrawalUsd: 5.0,
   });
 
-  it('discards stale (>30s), invalid (<=0), and corrupted (bid >= ask) ticks', () => {
+  it('discards stale (>30s), invalid (<=0), and corrupted (bid >= ask) ticks at exact boundaries', () => {
     const ticks: NormalizedTickEvent[] = [
-      makeTick('binance', 10.0, 10.05, nowMs - 31_000), // stale
-      makeTick('okx', 10.0, 10.05, nowMs - 1_000), // valid
-      makeTick('bybit', 10.6, 10.5, nowMs - 1_000), // corrupted same-exchange bid >= ask
+      makeTick('binance', 10.0, 10.05, nowMs - 30_001), // stale (>30s)
+      makeTick('okx', 10.0, 10.05, nowMs - 30_000), // exact 30s boundary -> valid
+      makeTick('bybit', 10.6, 10.5, nowMs - 1_000), // corrupted bid > ask
+      makeTick('kraken', 10.5, 10.5, nowMs - 1_000), // corrupted bid === ask
       makeTick('gateio', 10.5, 10.6, nowMs - 1_000), // valid
     ];
 

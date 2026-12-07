@@ -7,6 +7,8 @@ export interface VwapDepthInput {
   sellExchange: ExchangeId;
   asks: OrderBookLevel[];
   bids: OrderBookLevel[];
+  rawAsksCount?: number;
+  rawBidsCount?: number;
   bandsUsd: number[];
   exchangeLimits: Partial<Record<ExchangeId, number>>;
 }
@@ -24,8 +26,8 @@ export class VwapDepthCalculatorService {
     const sellLimit = input.exchangeLimits[input.sellExchange] ?? 100;
 
     return input.bandsUsd.map((notional) => {
-      const buyFill = this.fillSide(input.asks, notional, buyLimit);
-      const sellFill = this.fillSide(input.bids, notional, sellLimit);
+      const buyFill = this.fillSide(input.asks, notional, buyLimit, input.rawAsksCount);
+      const sellFill = this.fillSide(input.bids, notional, sellLimit, input.rawBidsCount);
 
       const effectiveSpread =
         buyFill.vwap > 0 && sellFill.vwap > 0
@@ -50,6 +52,7 @@ export class VwapDepthCalculatorService {
     levels: OrderBookLevel[],
     targetNotional: number,
     publishedLimit: number,
+    rawCount?: number,
   ): SideFillResult {
     let remainingUsd = targetNotional;
     let filledUsd = 0;
@@ -74,7 +77,8 @@ export class VwapDepthCalculatorService {
     }
 
     const insufficient = remainingUsd > 1e-6;
-    const bookExhausted = insufficient && levels.length >= publishedLimit;
+    const effectiveCount = rawCount ?? levels.length;
+    const bookExhausted = insufficient && effectiveCount >= publishedLimit;
     const vwap = totalCoins > 0 ? filledUsd / totalCoins : 0;
 
     return {

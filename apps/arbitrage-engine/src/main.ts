@@ -59,6 +59,7 @@ async function bootstrap(): Promise<void> {
   const marketReader = new RedisMarketStateReaderAdapter(redis);
   const orderBookProvider = new CcxtOrderBookAdapter(redis);
   const publisher = new RedisOpportunityPublisherAdapter(redis);
+  await publisher.reconcileOnStart();
 
   const enrichDepth = new EnrichDepthUseCase(orderBookProvider, new VwapDepthCalculatorService(), {
     enabled: env.DEPTH_ENABLED,

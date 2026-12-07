@@ -7,6 +7,8 @@ export interface OrderBookSnapshot {
   pair: string;
   asks: OrderBookLevel[];
   bids: OrderBookLevel[];
+  rawAsksCount?: number;
+  rawBidsCount?: number;
   fetchedAtMs: number;
 }
 

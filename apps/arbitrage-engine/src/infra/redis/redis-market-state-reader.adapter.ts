@@ -19,11 +19,16 @@ export class RedisMarketStateReaderAdapter implements MarketStateReaderPort {
     }
 
     const results = await pipeline.exec();
-    if (!results) return [];
+    if (!results) {
+      throw new Error(`Redis pipeline returned null while reading ticks for ${pair}`);
+    }
 
     const ticks: NormalizedTickEvent[] = [];
     for (const [err, raw] of results) {
-      if (err || typeof raw !== 'string') continue;
+      if (err) {
+        throw err;
+      }
+      if (typeof raw !== 'string') continue;
       try {
         const parsed = NormalizedTickEventSchema.safeParse(JSON.parse(raw));
         if (parsed.success) {
