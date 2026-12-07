@@ -1,0 +1,29 @@
+{
+  "name": "@arb/ingestion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/main.js",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@arb/config": "workspace:*",
+    "@arb/contracts": "workspace:*",
+    "@arb/domain": "workspace:*",
+    "ccxt": "^4.4.55",
+    "ioredis": "^5.5.0",
+    "undici": "^7.2.3",
+    "ws": "^8.18.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.14",
+    "tsx": "^4.19.2"
+  }
+}

@@ -7,9 +7,81 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum ThemePreference {
+  DARK
+  LIGHT
+}
+
+enum LocalePreference {
+  PT_BR
+  EN
+}
+
 model SystemHealthCheck {
   id        String   @id @default(uuid())
   createdAt DateTime @default(now()) @map("created_at")
 
   @@map("system_health_checks")
+}
+
+model User {
+  id           String          @id @default(uuid())
+  email        String          @unique
+  name         String
+  avatarUrl    String?         @map("avatar_url")
+  passwordHash String?         @map("password_hash")
+  googleId     String?         @unique @map("google_id")
+  role         UserRole        @default(USER)
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+  refreshTokens RefreshToken[]
+  preference   UserPreference?
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  familyId  String    @map("family_id")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model UserPreference {
+  id             String           @id @default(uuid())
+  userId         String           @unique @map("user_id")
+  theme          ThemePreference  @default(DARK)
+  locale         LocalePreference @default(PT_BR)
+  disabledRoutes String[]         @default([]) @map("disabled_routes")
+  favoritePairs  String[]         @default([]) @map("favorite_pairs")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+model ExchangeCoinMetadata {
+  id           String   @id @default(uuid())
+  exchange     String
+  coin         String
+  takerFeeRate Float    @map("taker_fee_rate")
+  networks     Json
+  estimated    Boolean  @default(false)
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([exchange, coin])
+  @@map("exchange_coin_metadata")
 }

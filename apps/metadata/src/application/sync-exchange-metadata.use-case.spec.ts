@@ -1,0 +1,334 @@
+import { describe, expect, it, vi } from 'vitest';
+import { type ExchangeMetadataSnapshot } from '@arb/contracts';
+import { type Clock, EXCHANGE_IDS, type ExchangeId, type Logger } from '@arb/domain';
+import {
+  type ConservativeFallbackProviderPort,
+  type ExchangeMetadataSourcePort,
+} from '../domain/ports/exchange-metadata-source.port.js';
+import { type FxRateQuote } from '../domain/ports/fx-rate-source.port.js';
+import {
+  type MetadataCachePort,
+  type MetadataRepositoryPort,
+} from '../domain/ports/metadata-repository.port.js';
+import { ConservativeFallbackTable } from '../infra/ccxt/conservative-fallback.table.js';
+import { SyncExchangeMetadataUseCase } from './sync-exchange-metadata.use-case.js';
+
+function createNoopLogger(): Logger {
+  return {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  };
+}
+
+function createFakeClock(initialMs: number): { clock: Clock; setNow: (ms: number) => void } {
+  let now = initialMs;
+  return {
+    clock: {
+      nowMs: () => now,
+      nowIso: () => new Date(now).toISOString(),
+    },
+    setNow: (ms: number) => {
+      now = ms;
+    },
+  };
+}
+
+function makeSnapshot(
+  exchange: ExchangeId,
+  coin: string,
+  updatedAtMs: number,
+  estimated = false,
+): ExchangeMetadataSnapshot {
+  return {
+    exchange,
+    coin,
+    takerFeeRate: 0.001,
+    estimated,
+    networks: [
+      {
+        network: 'TRC20',
+        rawNetwork: 'TRX',
+        depositEnabled: true,
+        withdrawEnabled: true,
+        withdrawFee: 1.0,
+        minWithdraw: 10.0,
+        confirmations: 20,
+      },
+    ],
+    updatedAtMs,
+  };
+}
+
+function createInMemoryStores(): {
+  repository: MetadataRepositoryPort;
+  cache: MetadataCachePort;
+} {
+  const db = new Map<ExchangeId, ExchangeMetadataSnapshot[]>();
+  const redis = new Map<ExchangeId, ExchangeMetadataSnapshot[]>();
+  let fxRate: FxRateQuote | null = null;
+
+  return {
+    repository: {
+      upsertExchangeMetadata: vi.fn(async (exchange, snapshots) => {
+        db.set(exchange, [...snapshots]);
+      }),
+      findByExchange: vi.fn(async (exchange) => db.get(exchange) ?? []),
+    },
+    cache: {
+      setExchangeMetadata: vi.fn(async (exchange, snapshots) => {
+        redis.set(exchange, [...snapshots]);
+      }),
+      getExchangeMetadata: vi.fn(async (exchange) => redis.get(exchange) ?? []),
+      setFxRate: vi.fn(async (quote) => {
+        fxRate = quote;
+      }),
+      getFxRate: vi.fn(async () => fxRate),
+    },
+  };
+}
+
+describe('SyncExchangeMetadataUseCase', () => {
+  it('syncs all 10 exchanges with max concurrency <= 4', async () => {
+    const { clock } = createFakeClock(1_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback: ConservativeFallbackProviderPort = new ConservativeFallbackTable();
+
+    let active = 0;
+    let peakConcurrency = 0;
+
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => {
+        active += 1;
+        peakConcurrency = Math.max(peakConcurrency, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return [makeSnapshot(exchange, 'USDT', clock.nowMs())];
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+      { maxConcurrency: 4 },
+    );
+
+    const summary = await useCase.execute();
+
+    expect(summary.liveCount).toBe(EXCHANGE_IDS.length);
+    expect(summary.preservedCount).toBe(0);
+    expect(summary.fallbackCount).toBe(0);
+    expect(peakConcurrency).toBeLessThanOrEqual(4);
+    expect(peakConcurrency).toBeGreaterThan(1);
+  });
+
+  it('preserves valid snapshot up to 60 minutes on failure, then falls back with estimated: true', async () => {
+    const baseMs = 10_000_000;
+    const { clock, setNow } = createFakeClock(baseMs);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+
+    let shouldFail = false;
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => {
+        if (shouldFail && exchange === 'binance') {
+          throw new Error('Binance rate limit');
+        }
+        return [makeSnapshot(exchange, 'USDT', clock.nowMs(), false)];
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+      {
+        exchanges: ['binance', 'okx'],
+        snapshotPreservationMs: 60 * 60 * 1000,
+      },
+    );
+
+    // 1. Initial live sync
+    const first = await useCase.execute();
+    expect(first.liveCount).toBe(2);
+
+    // 2. Fail at +30m -> preserved (estimated remains false)
+    shouldFail = true;
+    setNow(baseMs + 30 * 60 * 1000);
+    const second = await useCase.execute();
+    expect(second.liveCount).toBe(1);
+    expect(second.preservedCount).toBe(1);
+    expect(second.fallbackCount).toBe(0);
+
+    const binanceCachedPreserved = await cache.getExchangeMetadata('binance');
+    expect(binanceCachedPreserved[0]?.estimated).toBe(false);
+
+    // 3. Fail at +61m -> expired, conservative fallback applied (estimated: true)
+    setNow(baseMs + 61 * 60 * 1000);
+    const third = await useCase.execute();
+    expect(third.liveCount).toBe(1);
+    expect(third.preservedCount).toBe(0);
+    expect(third.fallbackCount).toBe(1);
+
+    const binanceFallback = await cache.getExchangeMetadata('binance');
+    expect(binanceFallback[0]?.estimated).toBe(true);
+  });
+
+  it('applies timeout per exchange without aborting other exchanges', async () => {
+    const { clock } = createFakeClock(5_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange, signal) => {
+        if (exchange === 'kraken') {
+          await new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          });
+        }
+        return [makeSnapshot(exchange, 'BTC', clock.nowMs())];
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+      {
+        exchanges: ['kraken', 'bybit'],
+        exchangeTimeoutMs: 30,
+      },
+    );
+
+    const summary = await useCase.execute();
+    expect(summary.liveCount).toBe(1);
+    expect(summary.fallbackCount).toBe(1);
+
+    const krakenFallback = await cache.getExchangeMetadata('kraken');
+    expect(krakenFallback.length).toBeGreaterThan(0);
+    expect(krakenFallback.every((s) => s.estimated)).toBe(true);
+  });
+
+  it('restores preserved snapshot from Postgres when Redis cache is empty', async () => {
+    const baseMs = 20_000_000;
+    const { clock, setNow } = createFakeClock(baseMs);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+
+    await repository.upsertExchangeMetadata('gateio', [
+      makeSnapshot('gateio', 'ETH', baseMs, false),
+    ]);
+
+    setNow(baseMs + 10 * 60 * 1000);
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async () => []),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+      { exchanges: ['gateio'] },
+    );
+
+    const summary = await useCase.execute();
+    expect(summary.preservedCount).toBe(1);
+    const rehydrated = await cache.getExchangeMetadata('gateio');
+    expect(rehydrated[0]?.coin).toBe('ETH');
+    expect(rehydrated[0]?.estimated).toBe(false);
+  });
+
+  it('isolates persistence and cache failures so one exchange does not abort others', async () => {
+    const { clock } = createFakeClock(30_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+
+    const originalUpsert = repository.upsertExchangeMetadata;
+    repository.upsertExchangeMetadata = vi.fn(async (exchange, snapshots) => {
+      if (exchange === 'binance') {
+        throw new Error('Postgres connection reset');
+      }
+      await originalUpsert(exchange, snapshots);
+    });
+
+    const originalCacheSet = cache.setExchangeMetadata;
+    cache.setExchangeMetadata = vi.fn(async (exchange, snapshots) => {
+      if (exchange === 'okx') {
+        throw new Error('Redis OOM');
+      }
+      await originalCacheSet(exchange, snapshots);
+    });
+
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => [
+        makeSnapshot(exchange, 'USDT', clock.nowMs()),
+      ]),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+      { exchanges: ['binance', 'okx', 'bybit'] },
+    );
+
+    const summary = await useCase.execute();
+    expect(summary.liveCount).toBe(3);
+    expect(summary.fallbackCount).toBe(0);
+
+    const bybitCached = await cache.getExchangeMetadata('bybit');
+    expect(bybitCached).toHaveLength(1);
+    const binanceCached = await cache.getExchangeMetadata('binance');
+    expect(binanceCached).toHaveLength(1);
+  });
+
+  it('continues preserving Postgres snapshot even if Redis rehydration throws', async () => {
+    const baseMs = 40_000_000;
+    const { clock, setNow } = createFakeClock(baseMs);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+
+    await repository.upsertExchangeMetadata('gateio', [
+      makeSnapshot('gateio', 'ETH', baseMs, false),
+    ]);
+
+    cache.setExchangeMetadata = vi.fn(async () => {
+      throw 'redis unavailable';
+    });
+
+    setNow(baseMs + 10 * 60 * 1000);
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async () => []),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+      { exchanges: ['gateio'] },
+    );
+
+    const summary = await useCase.execute();
+    expect(summary.preservedCount).toBe(1);
+  });
+});

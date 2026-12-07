@@ -9,6 +9,35 @@ jobs:
   quality:
     name: Build, Lint, Typecheck & Test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: arb
+          POSTGRES_PASSWORD: arb
+          POSTGRES_DB: crypto_arbitrage
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U arb -d crypto_arbitrage"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgresql://arb:arb@localhost:5433/crypto_arbitrage?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,6 +58,9 @@ jobs:
 
       - name: Generate Prisma Client
         run: pnpm --filter @arb/database prisma:generate
+
+      - name: Apply Prisma Migrations
+        run: pnpm --filter @arb/database prisma:migrate:deploy
 
       - name: Build
         run: pnpm turbo run build

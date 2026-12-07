@@ -90,12 +90,12 @@ Plan: [plan.md](./plan.md)
 ### Task 5: Add `User`, `RefreshToken`, `UserPreference` Prisma models & NestJS+Fastify API bootstrap (`/v1/health`)
 **Description:** Extend `packages/database/prisma/schema.prisma` with `User`, `RefreshToken`, and `UserPreference` models, run migration `add_identity_models`, and bootstrap `apps/api` using NestJS 11 + Fastify adapter with global Zod validation, CORS (`credentials: true`), `@nestjs/throttler`, and `GET /v1/health`.
 **Acceptance criteria:**
-- [ ] Migration `add_identity_models` applies cleanly to PostgreSQL 16.
-- [ ] `apps/api` boots on Fastify and `GET /v1/health` returns `200` verifying Postgres + Redis connectivity.
+- [x] Migration `add_identity_models` applies cleanly to PostgreSQL 16.
+- [x] `apps/api` boots on Fastify and `GET /v1/health` returns `200` verifying Postgres + Redis connectivity.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/api test -- health`
-- [ ] Build succeeds: `pnpm --filter @arb/api build typecheck`
-- [ ] Manual check: `curl localhost:3000/v1/health` returns `{ status: "ok" }`.
+- [x] Tests pass: `pnpm --filter @arb/api test -- health`
+- [x] Build succeeds: `pnpm --filter @arb/api build typecheck`
+- [x] Manual check: `curl localhost:3000/v1/health` returns `{ status: "ok" }`.
 **Dependencies:** Task 4
 **Files likely touched:**
 - `packages/database/prisma/schema.prisma`
@@ -107,13 +107,13 @@ Plan: [plan.md](./plan.md)
 ### Task 6: Implement email/password auth (Argon2id, JWT 15m, `HttpOnly` refresh token rotation & reuse detection)
 **Description:** Build the Hexagonal `identity` domain/ports, Argon2id password hasher, JWT access token (15m) + SHA-256 refresh token (7d `HttpOnly` cookie) rotation with family reuse detection, and `POST /v1/auth/register`, `POST /v1/auth/login`, `POST /v1/auth/refresh` endpoints.
 **Acceptance criteria:**
-- [ ] `register` and `login` issue a 15m JWT `accessToken` and set an `HttpOnly` `refreshToken` cookie.
-- [ ] `refresh` rotates the token; reusing an already-rotated token revokes the entire token family and returns `401`.
-- [ ] Rate limiting is active on `/v1/auth/login` and `/v1/auth/register`.
+- [x] `register` and `login` issue a 15m JWT `accessToken` and set an `HttpOnly` `refreshToken` cookie.
+- [x] `refresh` rotates the token; reusing an already-rotated token revokes the entire token family and returns `401`.
+- [x] Rate limiting is active on `/v1/auth/login` and `/v1/auth/register`.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/api test -- src/modules/identity`
-- [ ] Build succeeds: `pnpm --filter @arb/api build typecheck`
-- [ ] Manual check: Verify `passwordHash` and `refreshToken` never appear in JSON responses.
+- [x] Tests pass: `pnpm --filter @arb/api test -- src/modules/identity`
+- [x] Build succeeds: `pnpm --filter @arb/api build typecheck`
+- [x] Manual check: Verify `passwordHash` and `refreshToken` never appear in JSON responses.
 **Dependencies:** Task 5
 **Files likely touched:**
 - `apps/api/src/modules/identity/domain/ports/user-repository.port.ts`
@@ -126,12 +126,12 @@ Plan: [plan.md](./plan.md)
 ### Task 7: Implement Google OAuth2 login flow (`/v1/auth/google`, `/callback`), `/v1/auth/me` & `/v1/auth/logout`
 **Description:** Implement `GET /v1/auth/google` and `/v1/auth/google/callback` (creating or linking an existing account by verified email), `GET /v1/auth/me` (protected by `JwtAuthGuard`), and `POST /v1/auth/logout` (revoking refresh token and clearing cookie).
 **Acceptance criteria:**
-- [ ] Google OAuth2 callback creates or links user by email, sets `HttpOnly` refresh cookie, and redirects to frontend.
-- [ ] `GET /v1/auth/me` returns user profile with valid JWT and `401` without it; `POST /v1/auth/logout` revokes session.
+- [x] Google OAuth2 callback creates or links user by email, sets `HttpOnly` refresh cookie, and redirects to frontend.
+- [x] `GET /v1/auth/me` returns user profile with valid JWT and `401` without it; `POST /v1/auth/logout` revokes session.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/api test -- src/modules/identity`
-- [ ] Build succeeds: `pnpm --filter @arb/api build typecheck`
-- [ ] Manual check: Test `login-with-google` use case with mocked Google profile matching existing email.
+- [x] Tests pass: `pnpm --filter @arb/api test -- src/modules/identity`
+- [x] Build succeeds: `pnpm --filter @arb/api build typecheck`
+- [x] Manual check: Test `login-with-google` use case with mocked Google profile matching existing email.
 **Dependencies:** Task 6
 **Files likely touched:**
 - `apps/api/src/modules/identity/application/use-cases/login-with-google.use-case.ts`
@@ -143,12 +143,12 @@ Plan: [plan.md](./plan.md)
 ### Task 8: Implement user preferences endpoints (`GET/PATCH /v1/users/me/preferences`)
 **Description:** Implement `GET /v1/users/me/preferences` and `PATCH /v1/users/me/preferences` with Zod validation for `theme` (`dark` | `light`), `locale` (`pt-BR` | `en`), `disabledRoutes` (`"buy:sell"` strings), and `favoritePairs` (`"BASE-QUOTE"` strings).
 **Acceptance criteria:**
-- [ ] Authenticated users can read and partially update their preferences in PostgreSQL.
-- [ ] Invalid theme/locale/route formats return `400 Bad Request`.
+- [x] Authenticated users can read and partially update their preferences in PostgreSQL.
+- [x] Invalid theme/locale/route formats return `400 Bad Request`.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/api test -- src/modules/identity --coverage`
-- [ ] Build succeeds: `pnpm --filter @arb/api build typecheck lint`
-- [ ] Manual check: Coverage in `apps/api/src/modules/identity/` ≥ 85%.
+- [x] Tests pass: `pnpm --filter @arb/api test -- src/modules/identity --coverage`
+- [x] Build succeeds: `pnpm --filter @arb/api build typecheck lint`
+- [x] Manual check: Coverage in `apps/api/src/modules/identity/` ≥ 85%.
 **Dependencies:** Task 7
 **Files likely touched:**
 - `apps/api/src/modules/identity/application/use-cases/update-preferences.use-case.ts`
@@ -157,8 +157,8 @@ Plan: [plan.md](./plan.md)
 **Estimated scope:** Medium (3-5 files)
 
 ### Checkpoint 2: After Tasks 5–8 (Identity)
-- [ ] All identity unit + Postgres integration tests pass (coverage ≥ 85%)
-- [ ] JWT + refresh rotation + Google OAuth2 + preferences endpoints verified
+- [x] All identity unit + Postgres integration tests pass (coverage ≥ 85%)
+- [x] JWT + refresh rotation + Google OAuth2 + preferences endpoints verified
 
 ---
 
@@ -167,12 +167,12 @@ Plan: [plan.md](./plan.md)
 ### Task 9: Scaffold `apps/ingestion` Hexagonal core (`PairNormalizer`, `FailoverStateMachine`, `RedisTickPublisher`, `mock` feed)
 **Description:** Create `apps/ingestion` Hexagonal structure with `MarketDataSourcePort`, `PairNormalizerService` (normalizing `BTCUSDT`, `BTC_USDT`, `BTC-USDT`, `XBT/USDT` → `BTC-USDT` for `USDT`/`USDC`/`USD` quotes), `FailoverStateMachine`, `RedisTickPublisherAdapter`, and `DeterministicFeedAdapter` (`INGESTION_MODE=mock`).
 **Acceptance criteria:**
-- [ ] `PairNormalizerService` normalizes symbol formats across all 10 exchanges including Kraken `XBT → BTC`.
-- [ ] `INGESTION_MODE=mock` publishes valid `NormalizedTickEvent` payloads to `arb:cache:ticks:{exchange}` and `arb:ticks`.
+- [x] `PairNormalizerService` normalizes symbol formats across all 10 exchanges including Kraken `XBT → BTC`.
+- [x] `INGESTION_MODE=mock` publishes valid `NormalizedTickEvent` payloads to `arb:cache:ticks:{exchange}` and `arb:ticks`.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/ingestion test -- pair-normalizer`
-- [ ] Build succeeds: `pnpm --filter @arb/ingestion build typecheck`
-- [ ] Manual check: Run `INGESTION_MODE=mock` against local Redis and inspect `arb:cache:ticks:binance`.
+- [x] Tests pass: `pnpm --filter @arb/ingestion test -- pair-normalizer`
+- [x] Build succeeds: `pnpm --filter @arb/ingestion build typecheck`
+- [x] Manual check: Run `INGESTION_MODE=mock` against local Redis and inspect `arb:cache:ticks:binance`.
 **Dependencies:** Task 4
 **Files likely touched:**
 - `apps/ingestion/src/domain/ports/market-data-source.port.ts`
@@ -185,12 +185,12 @@ Plan: [plan.md](./plan.md)
 ### Task 10: Implement direct WS connectors batch 1 (Binance, OKX, Bybit, Gate.io, Coinbase) + fixture tests
 **Description:** Implement direct `ws` Spot bookTicker/ticker connectors with exponential backoff (`1s → 16s` + jitter) and heartbeat for Binance, OKX, Bybit, Gate.io, and Coinbase, plus offline unit tests using recorded JSON fixtures.
 **Acceptance criteria:**
-- [ ] All 5 connectors parse real JSON fixtures into valid `NormalizedTickEvent` objects without network calls in tests.
-- [ ] Invalid/heartbeat messages are safely ignored without crashing the socket loop.
+- [x] All 5 connectors parse real JSON fixtures into valid `NormalizedTickEvent` objects without network calls in tests.
+- [x] Invalid/heartbeat messages are safely ignored without crashing the socket loop.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/ingestion test -- batch1`
-- [ ] Build succeeds: `pnpm --filter @arb/ingestion build typecheck`
-- [ ] Manual check: Verify reconnect backoff sequence in unit test.
+- [x] Tests pass: `pnpm --filter @arb/ingestion test -- batch1`
+- [x] Build succeeds: `pnpm --filter @arb/ingestion build typecheck`
+- [x] Manual check: Verify reconnect backoff sequence in unit test.
 **Dependencies:** Task 9
 **Files likely touched:**
 - `apps/ingestion/src/infra/ws/binance-ws.connector.ts`
@@ -203,12 +203,12 @@ Plan: [plan.md](./plan.md)
 ### Task 11: Implement direct WS connectors batch 2 (Bitget, Kraken, KuCoin, MEXC, Crypto.com) + fixture tests
 **Description:** Implement direct `ws` Spot connectors (including KuCoin's public WS token bootstrap) for Bitget, Kraken, KuCoin, MEXC, and Crypto.com, plus offline fixture unit tests.
 **Acceptance criteria:**
-- [ ] All 5 connectors parse real JSON fixtures into valid `NormalizedTickEvent` objects.
-- [ ] KuCoin connector handles public bullet-public token acquisition and ping/pong.
+- [x] All 5 connectors parse real JSON fixtures into valid `NormalizedTickEvent` objects.
+- [x] KuCoin connector handles public bullet-public token acquisition and ping/pong.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/ingestion test -- batch2`
-- [ ] Build succeeds: `pnpm --filter @arb/ingestion build typecheck`
-- [ ] Manual check: Confirm all 10 `EXCHANGE_IDS` have a registered WS connector.
+- [x] Tests pass: `pnpm --filter @arb/ingestion test -- batch2`
+- [x] Build succeeds: `pnpm --filter @arb/ingestion build typecheck`
+- [x] Manual check: Confirm all 10 `EXCHANGE_IDS` have a registered WS connector.
 **Dependencies:** Task 9
 **Files likely touched:**
 - `apps/ingestion/src/infra/ws/bitget-ws.connector.ts`
@@ -221,12 +221,12 @@ Plan: [plan.md](./plan.md)
 ### Task 12: Implement CCXT REST failover, direct REST fallback, 60s volume refresh & `arb:health:{exchange}` reporter
 **Description:** Implement `CcxtRestFallbackAdapter` (`fetchTickers` every 5s when WS >15s stale), `DirectRestFallbackAdapter`, 60s 24h volume seed/refresh, and `ExchangeIngestionOrchestrator` publishing `arb:health:{exchange}` every 5s (`healthy`/`degraded`/`down`).
 **Acceptance criteria:**
-- [ ] Simulated WS stall (>15s) transitions exchange to `ccxt_rest_fallback` within 16s and recovers to `ws_direct` after 10s of stable WS ticks.
-- [ ] Total outage (>30s) marks `arb:health:{exchange}` as `down`.
+- [x] Simulated WS stall (>15s) transitions exchange to `ccxt_rest_fallback` within 16s and recovers to `ws_direct` after 10s of stable WS ticks.
+- [x] Total outage (>30s) marks `arb:health:{exchange}` as `down`.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/ingestion test -- --coverage`
-- [ ] Build succeeds: `pnpm --filter @arb/ingestion build typecheck lint`
-- [ ] Manual check: Coverage in `apps/ingestion/src/domain/` and `application/` ≥ 85%.
+- [x] Tests pass: `pnpm --filter @arb/ingestion test -- --coverage`
+- [x] Build succeeds: `pnpm --filter @arb/ingestion build typecheck lint`
+- [x] Manual check: Coverage in `apps/ingestion/src/domain/` and `application/` ≥ 85%.
 **Dependencies:** Task 10, Task 11
 **Files likely touched:**
 - `apps/ingestion/src/infra/failover/ccxt-rest-fallback.adapter.ts`
@@ -236,8 +236,8 @@ Plan: [plan.md](./plan.md)
 **Estimated scope:** Medium (3-5 files)
 
 ### Checkpoint 3: After Tasks 9–12 (Market Ingestion)
-- [ ] All 10 exchange WS fixtures and failover state machine tests pass (coverage ≥ 85%)
-- [ ] `INGESTION_MODE=mock` and live health reporter verified against Redis
+- [x] All 10 exchange WS fixtures and failover state machine tests pass (coverage ≥ 85%)
+- [x] `INGESTION_MODE=mock` and live health reporter verified against Redis
 
 ---
 
@@ -246,12 +246,12 @@ Plan: [plan.md](./plan.md)
 ### Task 13: Add `ExchangeCoinMetadata` Prisma model & `apps/metadata` Hexagonal core (`NetworkNormalizer`, fallback table, Redis+Postgres repo)
 **Description:** Add `ExchangeCoinMetadata` to Prisma schema (unique `(exchange, coin)`), run migration, and implement `apps/metadata` Hexagonal core including declarative `NetworkNormalizerService` (`ERC20`, `TRC20`, `BEP20`, `SOL`, `ARBITRUM`, etc.), conservative fallback table (`DEFAULT_TAKER_RATE=0.001`, `DEFAULT_WITHDRAWAL_USD=5.0`), and Postgres/Redis repositories.
 **Acceptance criteria:**
-- [ ] `NetworkNormalizerService` maps heterogeneous exchange network names to canonical codes.
-- [ ] Missing/expired snapshots fall back to conservative values with `estimated: true`.
+- [x] `NetworkNormalizerService` maps heterogeneous exchange network names to canonical codes.
+- [x] Missing/expired snapshots fall back to conservative values with `estimated: true`.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/metadata test -- network-normalizer`
-- [ ] Build succeeds: `pnpm --filter @arb/metadata build typecheck`
-- [ ] Manual check: Prisma migration for `ExchangeCoinMetadata` applies cleanly.
+- [x] Tests pass: `pnpm --filter @arb/metadata test -- network-normalizer`
+- [x] Build succeeds: `pnpm --filter @arb/metadata build typecheck`
+- [x] Manual check: Prisma migration for `ExchangeCoinMetadata` applies cleanly.
 **Dependencies:** Task 4
 **Files likely touched:**
 - `packages/database/prisma/schema.prisma`
@@ -264,13 +264,13 @@ Plan: [plan.md](./plan.md)
 ### Task 14: Implement CCXT read-only metadata sync (5m cycle, 4 concurrent, 60m preservation) & USDT/BRL FX sync
 **Description:** Implement `CcxtMetadataAdapter` (using optional read-only API keys from `.env`, concurrency ≤4, 10s timeout/exchange), `SyncExchangeMetadataUseCase` (5m cycle, 60m stale snapshot preservation), and `AwesomeApiFxAdapter` (60s `USDT/BRL` sync with Binance fallback to `arb:cache:fx:usdt-brl`).
 **Acceptance criteria:**
-- [ ] Sync respects concurrency ≤ 4 and 10s timeout per exchange without one failure aborting others.
-- [ ] Failed exchange preserves valid snapshot up to 60 min before setting `estimated: true`.
-- [ ] `arb:cache:fx:usdt-brl` updates with AwesomeAPI primary and Binance fallback.
+- [x] Sync respects concurrency ≤ 4 and 10s timeout per exchange without one failure aborting others.
+- [x] Failed exchange preserves valid snapshot up to 60 min before setting `estimated: true`.
+- [x] `arb:cache:fx:usdt-brl` updates with AwesomeAPI primary and Binance fallback.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/metadata test -- --coverage`
-- [ ] Build succeeds: `pnpm --filter @arb/metadata build typecheck lint`
-- [ ] Manual check: Coverage in `apps/metadata/src/domain/` and `application/` ≥ 85%.
+- [x] Tests pass: `pnpm --filter @arb/metadata test -- --coverage`
+- [x] Build succeeds: `pnpm --filter @arb/metadata build typecheck lint`
+- [x] Manual check: Coverage in `apps/metadata/src/domain/` and `application/` ≥ 85%.
 **Dependencies:** Task 13
 **Files likely touched:**
 - `apps/metadata/src/infra/ccxt/ccxt-metadata.adapter.ts`
@@ -281,8 +281,8 @@ Plan: [plan.md](./plan.md)
 **Estimated scope:** Medium (3-5 files)
 
 ### Checkpoint 4: After Tasks 13–14 (Exchange Metadata)
-- [ ] Metadata unit + Postgres/Redis integration tests pass (coverage ≥ 85%)
-- [ ] Network normalization, 60m preservation, conservative fallback & USDT/BRL verified
+- [x] Metadata unit + Postgres/Redis integration tests pass (coverage ≥ 85%)
+- [x] Network normalization, 60m preservation, conservative fallback & USDT/BRL verified
 
 ---
 
