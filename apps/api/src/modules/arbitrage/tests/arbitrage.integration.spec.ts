@@ -51,6 +51,10 @@ describe.skipIf(!hasInfra)('Arbitrage API Gateway Integration', () => {
     }).compile();
 
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    app.enableCors({
+      origin: ['http://localhost:5173'],
+      credentials: true,
+    });
     await app.register(fastifyCookie);
     app.useGlobalPipes(new ZodValidationPipe());
     await app.init();
@@ -247,17 +251,29 @@ describe.skipIf(!hasInfra)('Arbitrage API Gateway Integration', () => {
     expect((JSON.parse(missingFxRes.body) as { rate: number | null }).rate).toBeNull();
   });
 
-  it('opens SSE stream via query token with proper headers, initial snapshot, and live update', async () => {
+  it('rejects query token on non-stream route (/v1/arbitrage/stream-foo)', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: `/v1/arbitrage/stream-foo?token=${encodeURIComponent(accessToken)}`,
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('opens SSE stream via query token with CORS & SSE headers, initial snapshot, and live update', async () => {
     await app.listen(0, '127.0.0.1');
     const baseUrl = await app.getUrl();
     const controller = new AbortController();
 
     const response = await fetch(
       `${baseUrl}/v1/arbitrage/stream?token=${encodeURIComponent(accessToken)}`,
-      { signal: controller.signal },
+      {
+        signal: controller.signal,
+        headers: { Origin: 'http://localhost:5173' },
+      },
     );
 
     expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     expect(response.headers.get('x-accel-buffering')).toBe('no');
 

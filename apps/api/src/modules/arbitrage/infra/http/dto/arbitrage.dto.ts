@@ -5,9 +5,13 @@ const booleanQueryParam = z
   .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
   .transform((val) => val === true || val === 'true' || val === '1');
 
+const optionalNumberQueryParam = (schema: z.ZodNumber) =>
+  z.preprocess((val) => (val === '' || val === undefined ? undefined : val), schema.optional());
+
 export const ListArbitrageQuerySchema = z.object({
   disabledRoutes: z
     .string()
+    .max(4000)
     .optional()
     .transform((raw) =>
       raw
@@ -16,14 +20,18 @@ export const ListArbitrageQuerySchema = z.object({
             .map((s) => s.trim())
             .filter(Boolean)
         : undefined,
-    ),
+    )
+    .refine((arr) => !arr || arr.length <= 100, {
+      message: 'disabledRoutes cannot exceed 100 entries',
+    }),
   search: z.string().max(40).optional(),
-  spreadMin: z.coerce.number().min(-100).max(100).optional(),
-  volumeMin: z.coerce.number().nonnegative().optional(),
+  spreadMin: optionalNumberQueryParam(z.coerce.number().min(-100).max(100)),
+  volumeMin: optionalNumberQueryParam(z.coerce.number().nonnegative()),
   networkMatch: booleanQueryParam.optional(),
   onlyFavorites: booleanQueryParam.optional(),
   favoritePairs: z
     .string()
+    .max(4000)
     .optional()
     .transform((raw) =>
       raw
@@ -32,7 +40,10 @@ export const ListArbitrageQuerySchema = z.object({
             .map((s) => s.trim().toUpperCase())
             .filter(Boolean)
         : undefined,
-    ),
+    )
+    .refine((arr) => !arr || arr.length <= 200, {
+      message: 'favoritePairs cannot exceed 200 entries',
+    }),
   sortBy: z
     .enum(['netSpreadPct', 'grossSpreadPct', 'netProfitUsd', 'liquidity', 'updatedAtMs'])
     .optional(),

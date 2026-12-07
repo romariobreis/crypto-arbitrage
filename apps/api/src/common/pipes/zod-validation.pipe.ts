@@ -32,10 +32,13 @@ function isZodDtoClass(value: unknown): value is ZodDtoClass {
 
 @Injectable()
 export class ZodValidationPipe implements PipeTransform {
-  constructor(private readonly schema?: ZodTypeAny) {}
+  constructor(
+    private readonly schema?: ZodTypeAny,
+    private readonly targetType: ArgumentMetadata['type'] = 'body',
+  ) {}
 
   transform(value: unknown, metadata: ArgumentMetadata): unknown {
-    if (this.schema && metadata.type !== 'body' && metadata.type !== 'query') {
+    if (this.schema && metadata.type !== this.targetType) {
       return value;
     }
 

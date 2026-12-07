@@ -44,7 +44,10 @@ export interface FxRatePort {
 }
 
 export interface OpportunityStreamHubPort {
-  subscribe(listener: (msg: OpportunityUpdateMessage) => void): () => void;
+  subscribe(
+    listener: (msg: OpportunityUpdateMessage) => void,
+    onReconnect?: () => void,
+  ): () => void;
 }
 
 export const OPPORTUNITY_CACHE_PORT = Symbol('OPPORTUNITY_CACHE_PORT');

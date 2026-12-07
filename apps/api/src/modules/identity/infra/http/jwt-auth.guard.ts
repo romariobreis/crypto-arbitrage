@@ -4,8 +4,10 @@ import {
   type ExecutionContext,
   Inject,
   Injectable,
+  SetMetadata,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { FastifyRequest } from 'fastify';
 import type { UserRole } from '../../domain/entities/user.entity.js';
 import {
@@ -13,10 +15,14 @@ import {
   type TokenServicePort,
 } from '../../domain/ports/token-service.port.js';
 
+export const ALLOW_QUERY_TOKEN_KEY = 'allowQueryToken';
+export const AllowQueryToken = () => SetMetadata(ALLOW_QUERY_TOKEN_KEY, true);
+
 export interface AuthenticatedUser {
   id: string;
   email: string;
   role: UserRole;
+  exp?: number;
 }
 
 export interface AuthenticatedRequest extends FastifyRequest {
@@ -28,6 +34,8 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     @Inject(TOKEN_SERVICE_PORT)
     private readonly tokenService: TokenServicePort,
+    @Inject(Reflector)
+    private readonly reflector: Reflector,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -37,10 +45,18 @@ export class JwtAuthGuard implements CanActivate {
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.slice('Bearer '.length).trim();
-    } else if (request.url.startsWith('/v1/arbitrage/stream')) {
-      const query = request.query as Record<string, unknown> | undefined;
-      if (query && typeof query['token'] === 'string') {
-        token = query['token'].trim();
+    } else {
+      const allowQueryToken =
+        this.reflector.getAllAndOverride<boolean>(ALLOW_QUERY_TOKEN_KEY, [
+          context.getHandler(),
+          context.getClass(),
+        ]) === true;
+
+      if (allowQueryToken) {
+        const query = request.query as Record<string, unknown> | undefined;
+        if (query && typeof query['token'] === 'string') {
+          token = query['token'].trim();
+        }
       }
     }
 
@@ -54,6 +70,7 @@ export class JwtAuthGuard implements CanActivate {
         id: payload.sub,
         email: payload.email,
         role: payload.role,
+        ...(payload.exp !== undefined ? { exp: payload.exp } : {}),
       };
       return true;
     } catch {

@@ -140,4 +140,46 @@ describe('OpportunityFilterService', () => {
     expect(summary.kpis.netProfitableCount).toBe(2);
     expect(service.filterAndSummarize([], {}).kpis.bestSpread).toBe(0);
   });
+
+  it('keeps boundary equality for spreadMin and volumeMin and excludes non-executable from netProfitableCount', () => {
+    const exactBoundary = makeOpp({
+      id: 'BOUND:okx:gateio',
+      netSpreadPct: 2.5,
+      liquidityBuyUsd: 1000,
+      liquiditySellUsd: 2000,
+      netProfitUsd: 25,
+      executable: true,
+    });
+    const profitableNotExecutable = makeOpp({
+      id: 'NOEXEC:okx:gateio',
+      netSpreadPct: 3.0,
+      liquidityBuyUsd: 1000,
+      liquiditySellUsd: 1000,
+      netProfitUsd: 30,
+      executable: false,
+      infeasibleReason: 'WITHDRAW_SUSPENDED',
+    });
+
+    const res = service.filterAndSummarize([exactBoundary, profitableNotExecutable], {
+      spreadMin: 2.5,
+      volumeMin: 1000,
+      disabledRoutes: ['a:b', 'binance:binance', 'okx:okx'],
+    });
+
+    expect(res.items.map((i) => i.id)).toEqual(['NOEXEC:okx:gateio', 'BOUND:okx:gateio']);
+    expect(res.kpis.netProfitableCount).toBe(1);
+    expect(res.kpis.activeRoutes).toBe(90);
+  });
+
+  it('breaks sort ties deterministically by id', () => {
+    const b = makeOpp({ id: 'Z-ID:okx:gateio', netSpreadPct: 5 });
+    const a = makeOpp({ id: 'A-ID:okx:gateio', netSpreadPct: 5 });
+
+    const res = service.filterAndSummarize([b, a], {
+      sortBy: 'netSpreadPct',
+      sortDir: 'desc',
+    });
+
+    expect(res.items.map((i) => i.id)).toEqual(['A-ID:okx:gateio', 'Z-ID:okx:gateio']);
+  });
 });

@@ -16,7 +16,7 @@ export class BookController {
   @Get()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   async getBook(
-    @Query(new ZodValidationPipe(GetOrderBookQuerySchema)) query: GetOrderBookQueryDto,
+    @Query(new ZodValidationPipe(GetOrderBookQuerySchema, 'query')) query: GetOrderBookQueryDto,
   ) {
     return this.getOrderBookUseCase.execute(query.exchange, query.pair.toUpperCase());
   }

@@ -13,6 +13,8 @@ export const ApiEnvSchema = z.object({
   GOOGLE_CALLBACK_URL: z.string().default('http://localhost:3000/v1/auth/google/callback'),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
   FRONTEND_URL: z.string().default('http://localhost:5173'),
+  DEFAULT_TAKER_RATE: z.coerce.number().min(0).max(0.1).default(0.001),
+  DEFAULT_WITHDRAWAL_USD: z.coerce.number().nonnegative().default(5.0),
 });
 
 export type ApiEnv = z.infer<typeof ApiEnvSchema>;

@@ -36,7 +36,8 @@ import { PreferencesController } from './http/preferences.controller.js';
         const env = loadApiEnv();
         return {
           secret: env.JWT_SECRET,
-          signOptions: { expiresIn: '15m' },
+          signOptions: { expiresIn: '15m', algorithm: 'HS256' },
+          verifyOptions: { algorithms: ['HS256'] },
         };
       },
     }),

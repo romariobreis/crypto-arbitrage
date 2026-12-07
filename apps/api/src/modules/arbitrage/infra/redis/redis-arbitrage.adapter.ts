@@ -59,6 +59,9 @@ export class RedisArbitrageAdapter
   private subscriber: Redis | null = null;
   private subscriberReadyPromise: Promise<void> | null = null;
   private readonly listeners = new Set<(msg: OpportunityUpdateMessage) => void>();
+  private readonly reconnectListeners = new Set<() => void>();
+  private hasConnectedOnce = false;
+  private destroyed = false;
 
   constructor(
     @Inject(RedisService)
@@ -166,15 +169,27 @@ export class RedisArbitrageAdapter
     }
   }
 
-  subscribe(listener: (msg: OpportunityUpdateMessage) => void): () => void {
+  subscribe(
+    listener: (msg: OpportunityUpdateMessage) => void,
+    onReconnect?: () => void,
+  ): () => void {
     this.listeners.add(listener);
+    if (onReconnect) {
+      this.reconnectListeners.add(onReconnect);
+    }
     void this.ensureSubscriberStarted();
     return () => {
       this.listeners.delete(listener);
+      if (onReconnect) {
+        this.reconnectListeners.delete(onReconnect);
+      }
     };
   }
 
   private async ensureSubscriberStarted(): Promise<void> {
+    if (this.destroyed) {
+      return;
+    }
     if (this.subscriberReadyPromise) {
       return this.subscriberReadyPromise;
     }
@@ -187,24 +202,55 @@ export class RedisArbitrageAdapter
       sub.on('error', (err) => {
         console.error('[RedisArbitrageSubscriber] error:', err.message);
       });
+      sub.on('ready', () => {
+        if (this.hasConnectedOnce) {
+          for (const cb of [...this.reconnectListeners]) {
+            try {
+              cb();
+            } catch {
+              // Isolate reconnect callback failures
+            }
+          }
+        }
+        this.hasConnectedOnce = true;
+      });
       sub.on('message', (channel, raw) => {
         if (channel !== REDIS_CHANNELS.OPPORTUNITY_UPDATES) return;
+        let parsedData: OpportunityUpdateMessage;
         try {
           const parsed = OpportunityUpdateMessageSchema.safeParse(JSON.parse(raw));
           if (!parsed.success) return;
-          for (const listener of this.listeners) {
-            listener(parsed.data);
-          }
+          parsedData = parsed.data;
         } catch {
-          // Ignore malformed pubsub payload
+          return;
+        }
+
+        for (const listener of [...this.listeners]) {
+          try {
+            listener(parsedData);
+          } catch {
+            // Isolate individual listener failures
+          }
         }
       });
 
+      try {
+        await sub.connect();
+        await sub.subscribe(REDIS_CHANNELS.OPPORTUNITY_UPDATES);
+      } catch (err) {
+        sub.disconnect();
+        throw err;
+      }
+
+      if (this.destroyed) {
+        sub.disconnect();
+        return;
+      }
+
       this.subscriber = sub;
-      await sub.connect();
-      await sub.subscribe(REDIS_CHANNELS.OPPORTUNITY_UPDATES);
     })().catch((err) => {
       console.error('[RedisArbitrageSubscriber] failed to start:', (err as Error).message);
+      this.subscriber = null;
       this.subscriberReadyPromise = null;
     });
 
@@ -212,7 +258,9 @@ export class RedisArbitrageAdapter
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.destroyed = true;
     this.listeners.clear();
+    this.reconnectListeners.clear();
     if (!this.subscriber) return;
     const sub = this.subscriber;
     this.subscriber = null;

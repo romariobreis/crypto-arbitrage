@@ -73,7 +73,8 @@ export class OpportunityFilterService {
     const sorted = [...filtered].sort((a, b) => {
       const valA = this.getSortValue(a, sortBy);
       const valB = this.getSortValue(b, sortBy);
-      return (valA - valB) * factor;
+      const diff = (valA - valB) * factor;
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
     });
 
     const validDisabledCount = [...disabledSet].filter((key) => {
@@ -88,7 +89,13 @@ export class OpportunityFilterService {
     }).length;
 
     const netProfitableCount = sorted.filter((o) => o.netProfitUsd > 0 && o.executable).length;
-    const bestSpread = sorted.length > 0 ? Math.max(...sorted.map((o) => o.grossSpreadPct)) : 0;
+    const bestSpread =
+      sorted.length > 0
+        ? sorted.reduce(
+            (max, o) => (o.grossSpreadPct > max ? o.grossSpreadPct : max),
+            sorted[0]!.grossSpreadPct,
+          )
+        : 0;
     const totalLiquidityUsd = sorted.reduce((sum, o) => sum + this.getMinSideLiquidity(o), 0);
 
     return {
