@@ -173,34 +173,26 @@ export function OpportunityDetailPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-          <div className="xl:col-span-7 space-y-4">
-            <CompatibleNetworksCard
-              coin={base ?? ''}
-              compatibleNetworks={detail.compatibleNetworks}
-              recommendedNetwork={detail.recommendedNetwork}
-              infeasibleReason={detail.infeasibleReason}
-              buyExchangeMeta={detail.buyExchangeMeta}
-            />
+        <CompatibleNetworksCard
+          coin={base ?? ''}
+          compatibleNetworks={detail.compatibleNetworks}
+          recommendedNetwork={detail.recommendedNetwork}
+          infeasibleReason={detail.infeasibleReason}
+          buyExchangeMeta={detail.buyExchangeMeta}
+        />
 
-            <DepthSpreadTable depth={detail.depth} />
+        <DepthSpreadTable depth={detail.depth} />
 
-            <OrderBookPanel
-              buyAsks={buyBook?.asks ?? []}
-              sellBids={sellBook?.bids ?? []}
-              buyExchangeLabel={buyLabel}
-              sellExchangeLabel={sellLabel}
-            />
-          </div>
+        <OrderBookPanel
+          buyAsks={buyBook?.asks ?? []}
+          sellBids={sellBook?.bids ?? []}
+          buyExchangeLabel={buyLabel}
+          sellExchangeLabel={sellLabel}
+        />
 
-          <div className="xl:col-span-5">
-            <NetProfitCalculator detail={detail} />
-          </div>
-        </div>
+        <NetProfitCalculator detail={detail} />
 
-        <div className="w-full">
-          <ExchangeActionCards detail={detail} />
-        </div>
+        <ExchangeActionCards detail={detail} />
       </div>
     </AppShell>
   );
