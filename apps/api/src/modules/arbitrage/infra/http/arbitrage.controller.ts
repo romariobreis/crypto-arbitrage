@@ -14,7 +14,6 @@ import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import type { FastifyReply } from 'fastify';
 import { ZodValidationPipe } from '../../../../common/pipes/zod-validation.pipe.js';
 import {
-  AllowQueryToken,
   type AuthenticatedUser,
   CurrentUser,
   JwtAuthGuard,
@@ -64,7 +63,6 @@ export class ArbitrageController implements OnModuleDestroy {
   }
 
   @Get('stream')
-  @AllowQueryToken()
   @SkipThrottle()
   async stream(@CurrentUser() user: AuthenticatedUser, @Res() reply: FastifyReply): Promise<void> {
     const currentCount = this.activeStreamsByUser.get(user.id) ?? 0;
@@ -153,7 +151,7 @@ export class ArbitrageController implements OnModuleDestroy {
           void this.listOpportunitiesUseCase
             .execute({})
             .then((res) => {
-              if (!closed) {
+              if (!closed && snapshotSent) {
                 safeWrite(`event: snapshot\ndata: ${JSON.stringify(res.items)}\n\n`);
               }
             })

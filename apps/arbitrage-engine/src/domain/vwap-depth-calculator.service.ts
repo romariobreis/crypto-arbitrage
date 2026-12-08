@@ -16,13 +16,9 @@ export interface VwapDepthInput {
 export class VwapDepthCalculatorService {
   calculate(input: VwapDepthInput): DepthBandResult[] {
     const buyLimit =
-      input.exchangeLimits[input.buyExchange] ??
-      EXCHANGE_ORDERBOOK_LIMITS[input.buyExchange] ??
-      100;
+      input.exchangeLimits[input.buyExchange] ?? EXCHANGE_ORDERBOOK_LIMITS[input.buyExchange];
     const sellLimit =
-      input.exchangeLimits[input.sellExchange] ??
-      EXCHANGE_ORDERBOOK_LIMITS[input.sellExchange] ??
-      100;
+      input.exchangeLimits[input.sellExchange] ?? EXCHANGE_ORDERBOOK_LIMITS[input.sellExchange];
 
     return input.bandsUsd.map((notional) => {
       const buyFill = fillOrderBookSide(input.asks, notional, buyLimit, input.rawAsksCount);

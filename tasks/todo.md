@@ -411,12 +411,12 @@ Plan: [plan.md](./plan.md)
 ### Task 21: Bootstrap `apps/web` (React 19, Vite, Tailwind, TanStack Query, i18n `pt-BR`/`en`, Theme dark/light, API client) & Login/Register pages
 **Description:** Scaffold `apps/web` with React 19, Vite 6, Tailwind CSS v4, TanStack Query, React Router, `i18next` (`pt-BR` and `en` translation files), `ThemeProvider` (CSS variables dark/light without flash), `apiClient` (in-memory `accessToken` + automatic `401` refresh retry), and `/login` + `/register` pages (email/password + "Continue with Google").
 **Acceptance criteria:**
-- [ ] All visible UI strings use `t('...')` keys present in both `pt-BR.json` and `en.json`.
-- [ ] Login/Register flows authenticate against `/v1/auth/*` and persist session across page reload via refresh cookie.
+- [x] All visible UI strings use `t('...')` keys present in both `pt-BR.json` and `en.json`.
+- [x] Login/Register flows authenticate against `/v1/auth/*` and persist session across page reload via refresh cookie.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/web test -- auth`
-- [ ] Build succeeds: `pnpm --filter @arb/web build typecheck`
-- [ ] Manual check: Verify dark/light theme toggles cleanly with no flash on reload.
+- [x] Tests pass: `pnpm --filter @arb/web test -- auth`
+- [x] Build succeeds: `pnpm --filter @arb/web build typecheck`
+- [x] Manual check: Verify dark/light theme toggles cleanly with no flash on reload.
 **Dependencies:** Task 20
 **Files likely touched:**
 - `apps/web/src/app/providers.tsx`
@@ -429,12 +429,12 @@ Plan: [plan.md](./plan.md)
 ### Task 22: Implement `AppShell` (top bar, exchange health popover), `KpiSummaryRow` & interactive `RouteMatrix10x10`
 **Description:** Build `AppShell` (breadcrumb, `PT-BR`/`EN` selector, theme toggle, exchange health popover, user logout), `KpiSummaryRow` (5 KPI cards matching Print 1), and interactive `RouteMatrix10x10` (10×10 buy×sell grid, disabled diagonal, green dot for active opportunities, `Clear`/`Select all`, debounced `PATCH /v1/users/me/preferences`).
 **Acceptance criteria:**
-- [ ] Clicking matrix cells, `Clear`, or `Select all` updates active route count (`N / 90`) and persists preferences via API.
-- [ ] Top bar language and theme switches persist to user preferences.
+- [x] Clicking matrix cells, `Clear`, or `Select all` updates active route count (`N / 90`) and persists preferences via API.
+- [x] Top bar language and theme switches persist to user preferences.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/web test -- RouteMatrix`
-- [ ] Build succeeds: `pnpm --filter @arb/web build typecheck`
-- [ ] Manual check: Keyboard navigation and contrast look crisp in both dark and light themes.
+- [x] Tests pass: `pnpm --filter @arb/web test -- RouteMatrix`
+- [x] Build succeeds: `pnpm --filter @arb/web build typecheck`
+- [x] Manual check: Keyboard navigation and contrast look crisp in both dark and light themes.
 **Dependencies:** Task 21
 **Files likely touched:**
 - `apps/web/src/app/layouts/AppShell.tsx`
@@ -446,12 +446,12 @@ Plan: [plan.md](./plan.md)
 ### Task 23: Implement `OpportunityFiltersBar`, `OpportunitiesTable` & `useArbitrageStream` SSE hook
 **Description:** Build `DashboardPage` assembling `OpportunityFiltersBar` (search, `spreadMin` & `volumeMin` sliders, `Common network` & `Favorites` toggles), `OpportunitiesTable` (star favorite, Pair + `NEW` badge, Route, ASK→BID, Spread + depth summary `@ $1k · @ $5k · @ $10k`, 24h Liquidity bar, Networks, Net/1K USDT, Age, Actions), and `useArbitrageStream` SSE hook with live status pill and `USDT/BRL` badge.
 **Acceptance criteria:**
-- [ ] Table updates live via SSE `/v1/arbitrage/stream` and respects all active filters and matrix routes.
-- [ ] Missing `depth` outside top-N is handled gracefully without UI errors.
+- [x] Table updates live via SSE `/v1/arbitrage/stream` and respects all active filters and matrix routes.
+- [x] Missing `depth` outside top-N is handled gracefully without UI errors.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/web test -- dashboard`
-- [ ] Build succeeds: `pnpm --filter @arb/web build typecheck`
-- [ ] Manual check: Visual alignment matches Print 1 layout.
+- [x] Tests pass: `pnpm --filter @arb/web test -- dashboard`
+- [x] Build succeeds: `pnpm --filter @arb/web build typecheck`
+- [x] Manual check: Visual alignment matches Print 1 layout.
 **Dependencies:** Task 22
 **Files likely touched:**
 - `apps/web/src/features/dashboard/DashboardPage.tsx`
@@ -463,12 +463,12 @@ Plan: [plan.md](./plan.md)
 ### Task 24: Implement `OpportunityDetailPage` (networks, Buy/Sell exchange redirect cards, order book, VWAP depth table, net profit calculator)
 **Description:** Build `/opportunities/:id` matching Print 2 (excluding V2 7-day history/backtest sections): summary header + 5 cards, `estimated: true` warning banner, `CompatibleNetworksCard` (`RECOMMENDED` badge), `ExchangeActionCards` (`Open {Exchange}` external links), `OrderBookPanel` (top 8 bids/asks), `DepthSpreadTable` (`$1k/$5k/$10k` VWAP + status), and `NetProfitCalculator` (USDT input + `100..25k` presets + full fee breakdown).
 **Acceptance criteria:**
-- [ ] Clicking any opportunity row opens `/opportunities/:id` with live detail data, direct exchange links (`target="_blank" rel="noopener noreferrer"`), order book, VWAP table, and interactive calculator.
-- [ ] Calculator presets (`100`, `500`, `1k`, `5k`, `10k`, `25k`) recalculate viable/infeasible profit breakdown.
+- [x] Clicking any opportunity row opens `/opportunities/:id` with live detail data, direct exchange links (`target="_blank" rel="noopener noreferrer"`), order book, VWAP table, and interactive calculator.
+- [x] Calculator presets (`100`, `500`, `1k`, `5k`, `10k`, `25k`) recalculate viable/infeasible profit breakdown.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/web test -- --coverage`
-- [ ] Build succeeds: `pnpm --filter @arb/web build typecheck lint`
-- [ ] Manual check: Coverage in `apps/web/src/features/` ≥ 80%.
+- [x] Tests pass: `pnpm --filter @arb/web test -- --coverage`
+- [x] Build succeeds: `pnpm --filter @arb/web build typecheck lint`
+- [x] Manual check: Coverage in `apps/web/src/features/` ≥ 80%.
 **Dependencies:** Task 23
 **Files likely touched:**
 - `apps/web/src/features/opportunity-detail/OpportunityDetailPage.tsx`
@@ -479,8 +479,8 @@ Plan: [plan.md](./plan.md)
 **Estimated scope:** Medium (5 files)
 
 ### Checkpoint 7: After Tasks 21–24 (Web Dashboard)
-- [ ] All frontend unit/component tests pass (coverage ≥ 80%)
-- [ ] Full UI flow works locally against live backend + mock ingestion, in both `dark`/`light` and `pt-BR`/`en`
+- [x] All frontend unit/component tests pass (coverage ≥ 80%)
+- [x] Full UI flow works locally against live backend + mock ingestion, in both `dark`/`light` and `pt-BR`/`en`
 
 ---
 

@@ -129,6 +129,7 @@ export class AuthController {
   }
 
   @Get('google/callback')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async googleCallback(
     @Query('code') code: string | undefined,
     @Query('state') state: string | undefined,
@@ -175,6 +176,7 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async refresh(
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -200,8 +202,8 @@ export class AuthController {
   }
 
   @Post('logout')
-  @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async logout(
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,

@@ -278,6 +278,37 @@ describe('Identity HTTP + Prisma Integration', () => {
     expect(refreshAfterLogout.statusCode).toBe(401);
   });
 
+  it('allows idempotent logout (204) without Authorization header and revokes/clears refreshToken cookie', async () => {
+    const email = `logout-no-auth-${runId}@example.com`;
+    testEmails.push(email);
+
+    const regRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: { email, name: 'Logout No Auth User', password: 'password1234' },
+    });
+    expect(regRes.statusCode).toBe(201);
+    const cookie = extractCookie(regRes.headers['set-cookie'], 'refreshToken');
+    expect(cookie?.value).toBeTruthy();
+
+    const logoutRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/logout',
+      cookies: { refreshToken: cookie!.value },
+    });
+    expect(logoutRes.statusCode).toBe(204);
+    const clearedCookie = extractCookie(logoutRes.headers['set-cookie'], 'refreshToken');
+    expect(clearedCookie).not.toBeNull();
+    expect(clearedCookie?.value).toBe('');
+
+    const refreshAfterLogout = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      cookies: { refreshToken: cookie!.value },
+    });
+    expect(refreshAfterLogout.statusCode).toBe(401);
+  });
+
   it('completes Google OAuth2 flow and sets HttpOnly refresh cookie', async () => {
     const startRes = await app.inject({
       method: 'GET',
