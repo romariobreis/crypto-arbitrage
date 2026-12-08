@@ -40,6 +40,10 @@
   --accent-amber: #b45309;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   margin: 0;
   background-color: var(--bg-canvas);

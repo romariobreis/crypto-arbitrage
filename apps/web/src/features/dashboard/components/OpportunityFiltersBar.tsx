@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { GitMerge, RotateCcw, Search, Star, X } from 'lucide-react';
 import { formatCompactUsd } from '../../../shared/utils/formatters.js';
 
+const SPREAD_PRESETS = [0, 0.5, 1, 2] as const;
+const VOLUME_PRESETS = [0, 5000, 25000, 100000] as const;
+
 interface OpportunityFiltersBarProps {
   search: string;
   onSearchChange: (val: string) => void;
@@ -57,7 +60,7 @@ export function OpportunityFiltersBar({
   return (
     <section
       aria-label="Filters"
-      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 flex flex-wrap items-center gap-4"
+      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 flex flex-wrap items-center gap-3"
     >
       <div className="relative flex-1 min-w-[200px]">
         <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -87,7 +90,7 @@ export function OpportunityFiltersBar({
         )}
       </div>
 
-      <div className="flex items-center gap-2.5 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
         <label
           htmlFor="spread-min-slider"
           className="text-[var(--text-secondary)] whitespace-nowrap"
@@ -103,14 +106,31 @@ export function OpportunityFiltersBar({
           step={0.1}
           value={Math.min(5, spreadMin)}
           onChange={(e) => onSpreadMinChange(Number(e.target.value))}
-          className="w-32 sm:w-36 accent-[var(--accent-indigo)] cursor-pointer"
+          className="w-28 sm:w-32 accent-[var(--accent-indigo)] cursor-pointer"
         />
         <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)] w-11 text-right">
           {spreadMin.toFixed(1)}%
         </span>
+        <div className="flex items-center gap-1">
+          {SPREAD_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              data-testid={`filter-spread-preset-${preset}`}
+              onClick={() => onSpreadMinChange(preset)}
+              className={`px-1.5 py-1 rounded text-[10px] font-mono tabular-nums border transition cursor-pointer ${
+                spreadMin === preset
+                  ? 'border-[var(--accent-indigo)] bg-[var(--accent-indigo)]/15 text-[var(--accent-indigo)] font-semibold'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {preset}%
+            </button>
+          ))}
+        </div>
       </div>
 
-      <div className="flex items-center gap-2.5 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
         <label
           htmlFor="volume-min-slider"
           className="text-[var(--text-secondary)] whitespace-nowrap"
@@ -126,11 +146,28 @@ export function OpportunityFiltersBar({
           step={10_000}
           value={Math.min(1_000_000, volumeMin)}
           onChange={(e) => onVolumeMinChange(Number(e.target.value))}
-          className="w-32 sm:w-36 accent-[var(--accent-indigo)] cursor-pointer"
+          className="w-28 sm:w-32 accent-[var(--accent-indigo)] cursor-pointer"
         />
         <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)] w-16 text-right">
           {volumeMin === 0 ? '$0' : formatCompactUsd(volumeMin)}
         </span>
+        <div className="flex items-center gap-1">
+          {VOLUME_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              data-testid={`filter-volume-preset-${preset}`}
+              onClick={() => onVolumeMinChange(preset)}
+              className={`px-1.5 py-1 rounded text-[10px] font-mono tabular-nums border transition cursor-pointer ${
+                volumeMin === preset
+                  ? 'border-[var(--accent-indigo)] bg-[var(--accent-indigo)]/15 text-[var(--accent-indigo)] font-semibold'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {preset === 0 ? '$0' : formatCompactUsd(preset)}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -164,12 +201,17 @@ export function OpportunityFiltersBar({
           {t('dashboard.filters.favorites')}
         </button>
 
-        {isAnyFilterActive && onResetAll && (
+        {onResetAll && (
           <button
             type="button"
             data-testid="filter-reset-all"
+            disabled={!isAnyFilterActive}
             onClick={onResetAll}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+              isAnyFilterActive
+                ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer'
+                : 'border-[var(--border-subtle)]/50 bg-[var(--bg-elevated)]/40 text-[var(--text-muted)] opacity-50 cursor-not-allowed'
+            }`}
           >
             <RotateCcw className="w-3.5 h-3.5" />
             {t('dashboard.filters.resetAll')}

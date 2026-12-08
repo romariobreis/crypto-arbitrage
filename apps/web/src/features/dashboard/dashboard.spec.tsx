@@ -5,7 +5,7 @@ import type { OpportunityEvent } from '@arb/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAccessToken } from '../../shared/api/client.js';
 import i18n from '../../shared/i18n/index.js';
 import { AuthProvider } from '../auth/AuthContext.js';
@@ -42,7 +42,12 @@ function makeOpp(overrides: Partial<OpportunityEvent> = {}): OpportunityEvent {
 describe('Dashboard components & SSE stream hook', () => {
   const originalEventSource = globalThis.EventSource;
 
+  beforeEach(() => {
+    window.sessionStorage.clear();
+  });
+
   afterEach(() => {
+    window.sessionStorage.clear();
     globalThis.EventSource = originalEventSource;
     setAccessToken(null);
     vi.restoreAllMocks();
@@ -167,14 +172,24 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(screen.getByTestId('opportunity-row-BTC-USDT')).toBeInTheDocument();
     expect(screen.getByText('5.2% @ $1k')).toBeInTheDocument();
 
-    // Range sliders (max 5.0% and $1.00M)
+    // Reset button is always mounted and disabled until a filter is active
+    const resetBtn = screen.getByTestId('filter-reset-all');
+    expect(resetBtn).toBeDisabled();
+
+    // Two-way sync: preset chip updates slider, slider updates display
+    await user.click(screen.getByTestId('filter-spread-preset-2'));
     const spreadSlider = screen.getByTestId('filter-spread-min');
     expect(spreadSlider).toHaveAttribute('max', '5');
-    fireEvent.change(spreadSlider, { target: { value: '2' } });
+    expect(spreadSlider).toHaveValue('2');
     expect(screen.getByText('2.0%')).toBeInTheDocument();
+    expect(resetBtn).toBeEnabled();
 
+    await user.click(screen.getByTestId('filter-volume-preset-25000'));
     const volumeSlider = screen.getByTestId('filter-volume-min');
     expect(volumeSlider).toHaveAttribute('max', '1000000');
+    expect(volumeSlider).toHaveValue('25000');
+    expect(screen.getAllByText('$25.0K')).toHaveLength(2);
+
     fireEvent.change(volumeSlider, { target: { value: '1000000' } });
     expect(screen.getByText('$1.00M')).toBeInTheDocument();
     fireEvent.change(volumeSlider, { target: { value: '10000' } });
@@ -384,6 +399,10 @@ describe('Dashboard components & SSE stream hook', () => {
     // Restore pt-BR & dark for other tests
     await user.selectOptions(screen.getByTestId('locale-toggle'), 'pt-BR');
     await user.click(screen.getByTestId('theme-toggle'));
+
+    // Verify filters persist in sessionStorage across navigation
+    await user.click(screen.getByTestId('filter-spread-preset-1'));
+    expect(window.sessionStorage.getItem('arb:dashboard:filters')).toContain('"spreadMin":1');
     globalThis.fetch = originalFetch;
   });
 });

@@ -20,6 +20,54 @@ for (const buy of EXCHANGE_IDS) {
   }
 }
 
+const FILTERS_STORAGE_KEY = 'arb:dashboard:filters';
+
+interface StoredDashboardFilters {
+  search: string;
+  spreadMin: number;
+  volumeMin: number;
+  networkMatch: boolean;
+  onlyFavorites: boolean;
+  sortBy: TableSortBy;
+  sortDir: 'asc' | 'desc';
+}
+
+const DEFAULT_FILTERS: StoredDashboardFilters = {
+  search: '',
+  spreadMin: 0,
+  volumeMin: 0,
+  networkMatch: false,
+  onlyFavorites: false,
+  sortBy: 'netSpreadPct',
+  sortDir: 'desc',
+};
+
+function readStoredFilters(): StoredDashboardFilters {
+  if (typeof window === 'undefined') return DEFAULT_FILTERS;
+  try {
+    const raw = window.sessionStorage.getItem(FILTERS_STORAGE_KEY);
+    if (!raw) return DEFAULT_FILTERS;
+    const parsed = JSON.parse(raw) as Partial<StoredDashboardFilters>;
+    return {
+      search: typeof parsed.search === 'string' ? parsed.search : '',
+      spreadMin:
+        typeof parsed.spreadMin === 'number' && Number.isFinite(parsed.spreadMin)
+          ? Math.max(0, parsed.spreadMin)
+          : 0,
+      volumeMin:
+        typeof parsed.volumeMin === 'number' && Number.isFinite(parsed.volumeMin)
+          ? Math.max(0, parsed.volumeMin)
+          : 0,
+      networkMatch: Boolean(parsed.networkMatch),
+      onlyFavorites: Boolean(parsed.onlyFavorites),
+      sortBy: parsed.sortBy ?? 'netSpreadPct',
+      sortDir: parsed.sortDir === 'asc' ? 'asc' : 'desc',
+    };
+  } catch {
+    return DEFAULT_FILTERS;
+  }
+}
+
 export function DashboardPage() {
   const { t } = useTranslation();
   const { user, preferences, updatePreferences } = useAuth();
@@ -34,14 +82,32 @@ export function DashboardPage() {
     enabled: Boolean(user),
   });
 
-  const [search, setSearch] = useState('');
-  const [spreadMin, setSpreadMin] = useState(0);
-  const [volumeMin, setVolumeMin] = useState(0);
-  const [networkMatch, setNetworkMatch] = useState(false);
-  const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [sortBy, setSortBy] = useState<TableSortBy>('netSpreadPct');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [initialFilters] = useState<StoredDashboardFilters>(readStoredFilters);
+  const [search, setSearch] = useState(initialFilters.search);
+  const [spreadMin, setSpreadMin] = useState(initialFilters.spreadMin);
+  const [volumeMin, setVolumeMin] = useState(initialFilters.volumeMin);
+  const [networkMatch, setNetworkMatch] = useState(initialFilters.networkMatch);
+  const [onlyFavorites, setOnlyFavorites] = useState(initialFilters.onlyFavorites);
+  const [sortBy, setSortBy] = useState<TableSortBy>(initialFilters.sortBy);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(initialFilters.sortDir);
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    try {
+      const payload: StoredDashboardFilters = {
+        search,
+        spreadMin,
+        volumeMin,
+        networkMatch,
+        onlyFavorites,
+        sortBy,
+        sortDir,
+      };
+      window.sessionStorage.setItem(FILTERS_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota/access errors
+    }
+  }, [search, spreadMin, volumeMin, networkMatch, onlyFavorites, sortBy, sortDir]);
 
   const [disabledRoutes, setDisabledRoutes] = useState<string[]>(preferences.disabledRoutes);
   const [favoritePairs, setFavoritePairs] = useState<string[]>(preferences.favoritePairs);
