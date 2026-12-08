@@ -151,7 +151,7 @@ export class ArbitrageController implements OnModuleDestroy {
           void this.listOpportunitiesUseCase
             .execute({})
             .then((res) => {
-              if (!closed) {
+              if (!closed && snapshotSent) {
                 safeWrite(`event: snapshot\ndata: ${JSON.stringify(res.items)}\n\n`);
               }
             })

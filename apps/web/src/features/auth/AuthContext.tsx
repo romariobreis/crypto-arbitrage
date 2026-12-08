@@ -46,6 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { setTheme } = useTheme();
   const queryClient = useQueryClient();
   const patchSeqRef = useRef(0);
+  const preferencesRef = useRef<UserPreferences>(DEFAULT_PREFERENCES);
+  preferencesRef.current = preferences;
 
   const applyPreferences = useCallback(
     (prefs: UserPreferences) => {
@@ -145,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updatePreferences = useCallback(
     async (patch: Partial<UserPreferences>): Promise<UserPreferences | null> => {
+      const prevPrefs = preferencesRef.current;
       setPreferences((prev) => ({ ...prev, ...patch }));
       if (patch.theme) setTheme(patch.theme);
       if (patch.locale) setAppLocale(patch.locale);
@@ -152,11 +155,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!user) return null;
 
       const seq = ++patchSeqRef.current;
-      const updated = await apiClient.patchPreferences(patch);
-      if (seq === patchSeqRef.current) {
-        applyPreferences(updated);
+      try {
+        const updated = await apiClient.patchPreferences(patch);
+        if (seq === patchSeqRef.current) {
+          applyPreferences(updated);
+        }
+        return updated;
+      } catch {
+        if (seq === patchSeqRef.current) {
+          applyPreferences(prevPrefs);
+        }
+        return null;
       }
-      return updated;
     },
     [applyPreferences, setTheme, user],
   );

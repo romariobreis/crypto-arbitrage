@@ -235,7 +235,8 @@
       "grossProfit": "Lucro bruto",
       "tradeFees": "Fees de trade (compra + venda)",
       "onChainWithdraw": "Saque on-chain ({{network}})",
-      "finalNetProfit": "Lucro líquido:"
+      "finalNetProfit": "Lucro líquido:",
+      "offlineWarning": "Estimativa offline — confirme no livro de ofertas antes de executar."
     },
     "notFound": "Oportunidade não encontrada ou expirada.",
     "infeasibleReasons": {
@@ -243,5 +244,8 @@
       "WITHDRAW_SUSPENDED": "Saque suspenso",
       "DEPOSIT_SUSPENDED": "Depósito suspenso"
     }
+  },
+  "table": {
+    "favorites": "Favoritos"
   }
 }

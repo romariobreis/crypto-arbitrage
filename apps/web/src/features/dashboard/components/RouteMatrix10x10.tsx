@@ -213,7 +213,7 @@ export const RouteMatrix10x10 = memo(function RouteMatrix10x10({
                             className={`w-full h-7 rounded flex items-center justify-center gap-1 transition cursor-pointer ${
                               isEnabled
                                 ? 'bg-[var(--bg-elevated)] border border-[var(--control-border)] hover:border-[var(--accent-indigo)] text-[var(--accent-indigo)]'
-                                : 'bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--control-border)] text-[var(--text-muted)]'
+                                : 'bg-[var(--bg-canvas)] border border-[var(--control-border)] hover:border-[var(--border-strong)] text-[var(--text-muted)]'
                             }`}
                           >
                             <span className="text-[10px] font-bold leading-none">

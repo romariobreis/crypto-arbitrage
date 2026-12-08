@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import type { OpportunityEvent } from '@arb/contracts';
@@ -39,16 +39,37 @@ function getMinSideLiquidity(opp: OpportunityEvent): number {
   return Math.min(buy, sell);
 }
 
+let currentNowMs = Date.now();
+let clockIntervalId: ReturnType<typeof setInterval> | null = null;
+const clockListeners = new Set<() => void>();
+
+function subscribeNowClock(listener: () => void): () => void {
+  clockListeners.add(listener);
+  if (clockIntervalId === null) {
+    currentNowMs = Date.now();
+    clockIntervalId = setInterval(() => {
+      currentNowMs = Date.now();
+      for (const fn of clockListeners) {
+        fn();
+      }
+    }, 5000);
+  }
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0 && clockIntervalId !== null) {
+      clearInterval(clockIntervalId);
+      clockIntervalId = null;
+    }
+  };
+}
+
+function getNowSnapshot(): number {
+  return currentNowMs;
+}
+
 function RelativeAge({ updatedAtMs }: { updatedAtMs: number }) {
   const { t } = useTranslation();
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    const id = setInterval(() => {
-      setNowMs(Date.now());
-    }, 5000);
-    return () => clearInterval(id);
-  }, []);
+  const nowMs = useSyncExternalStore(subscribeNowClock, getNowSnapshot, getNowSnapshot);
 
   const diffSec = Math.max(0, Math.floor((nowMs - updatedAtMs) / 1000));
   const ageLabel =
@@ -367,7 +388,9 @@ export function OpportunitiesTable({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                <th className="py-2.5 pl-4 pr-2 w-8" />
+                <th scope="col" className="py-2.5 pl-4 pr-2 w-8">
+                  <span className="sr-only">{t('table.favorites')}</span>
+                </th>
                 <th className="py-2.5 px-3">{t('dashboard.table.colPair')}</th>
                 <th className="py-2.5 px-3">{t('dashboard.table.colRoute')}</th>
                 <th className="py-2.5 px-3">{t('dashboard.table.colPrices')}</th>

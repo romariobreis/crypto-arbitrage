@@ -21,7 +21,7 @@ interface ServerSimulationState {
 const PRESETS = [100, 500, 1000, 5000, 10000, 25000];
 
 export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [rawInput, setRawInput] = useState<string>('1000');
   const [serverResult, setServerResult] = useState<ServerSimulationState | null>(null);
   const [isSimulating, setIsSimulating] = useState<boolean>(false);
@@ -113,9 +113,7 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
 
   const activeResult = serverMatches ? serverResult.result : localResult;
   const isViable = serverMatches && activeResult.executable && activeResult.netProfitUsd > 0;
-  const offlineWarningText = i18n.language.startsWith('en')
-    ? 'Offline estimate — confirm against the order book before executing.'
-    : 'Estimativa offline — confirme no livro de ofertas antes de executar.';
+  const offlineWarningText = t('detail.calculator.offlineWarning');
 
   return (
     <section

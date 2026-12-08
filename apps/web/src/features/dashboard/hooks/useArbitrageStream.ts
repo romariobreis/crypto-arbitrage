@@ -86,40 +86,55 @@ export function useArbitrageStream(enabled: boolean) {
     const byId = new Map(opportunitiesRef.current.map((item) => [item.id, item]));
     const freshIds: string[] = [];
     let latestUpdatedAtMs = 0;
+    let changed = false;
 
     for (const msg of batch) {
       for (const removed of msg.removedIds ?? []) {
-        byId.delete(removed);
+        if (byId.delete(removed)) {
+          changed = true;
+        }
       }
       for (const opp of msg.opportunities ?? []) {
         if (!byId.has(opp.id)) {
           freshIds.push(opp.id);
         }
         byId.set(opp.id, opp);
+        changed = true;
       }
       if (msg.updatedAtMs && msg.updatedAtMs > latestUpdatedAtMs) {
         latestUpdatedAtMs = msg.updatedAtMs;
       }
     }
 
-    const nextList = Array.from(byId.values());
-    opportunitiesRef.current = nextList;
-    markNewIds(freshIds);
+    const survivingFreshIds = freshIds.filter((id) => byId.has(id));
+    const nextList = changed ? Array.from(byId.values()) : opportunitiesRef.current;
+    if (changed) {
+      opportunitiesRef.current = nextList;
+    }
 
     startTransition(() => {
-      setOpportunities(nextList);
+      if (changed) {
+        setOpportunities(nextList);
+      }
+      markNewIds(survivingFreshIds);
       setLastUpdatedMs(latestUpdatedAtMs || Date.now());
       setStatus('live');
     });
   }, [markNewIds]);
 
   const fetchSnapshotRest = useCallback(async () => {
+    if (!enabledRef.current) return;
     const startSeq = sseSeqRef.current;
     try {
       const res = await apiClient.listArbitrage();
-      if (sseSeqRef.current !== startSeq) {
+      if (!enabledRef.current || sseSeqRef.current !== startSeq) {
         return;
       }
+      if (flushTimerRef.current) {
+        clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+      pendingUpdatesRef.current = [];
       opportunitiesRef.current = res.items;
       setOpportunities(res.items);
       setLastUpdatedMs(Date.now());
@@ -250,43 +265,47 @@ export function useArbitrageStream(enabled: boolean) {
         }
       };
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (gen !== connectionGenRef.current || controller.signal.aborted) break;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (gen !== connectionGenRef.current || controller.signal.aborted) break;
 
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split(/\r?\n/);
-        buffer = lines.pop() ?? '';
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() ?? '';
 
-        for (const line of lines) {
-          if (line === '') {
-            if (dataLines.length > 0 || eventType) {
-              dispatchEvent(eventType || 'message', dataLines.join('\n'));
-              eventType = '';
-              dataLines = [];
-              if (authExpiredTriggered) break;
+          for (const line of lines) {
+            if (line === '') {
+              if (dataLines.length > 0 || eventType) {
+                dispatchEvent(eventType || 'message', dataLines.join('\n'));
+                eventType = '';
+                dataLines = [];
+                if (authExpiredTriggered) break;
+              }
+              continue;
             }
-            continue;
+
+            if (line.startsWith(':')) {
+              continue;
+            }
+
+            const colonIdx = line.indexOf(':');
+            const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
+            let val = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
+            if (val.startsWith(' ')) val = val.slice(1);
+
+            if (field === 'event') {
+              eventType = val;
+            } else if (field === 'data') {
+              dataLines.push(val);
+            }
           }
 
-          if (line.startsWith(':')) {
-            continue;
-          }
-
-          const colonIdx = line.indexOf(':');
-          const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
-          let val = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
-          if (val.startsWith(' ')) val = val.slice(1);
-
-          if (field === 'event') {
-            eventType = val;
-          } else if (field === 'data') {
-            dataLines.push(val);
-          }
+          if (authExpiredTriggered) break;
         }
-
-        if (authExpiredTriggered) break;
+      } finally {
+        reader.releaseLock();
       }
 
       if (authExpiredTriggered) {

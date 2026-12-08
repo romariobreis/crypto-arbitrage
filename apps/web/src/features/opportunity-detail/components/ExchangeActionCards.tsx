@@ -12,11 +12,29 @@ interface ExchangeActionCardsProps {
   detail: OpportunityDetailResponse;
 }
 
+const ALLOWED_EXCHANGE_DOMAINS = [
+  'binance.com',
+  'okx.com',
+  'bybit.com',
+  'gate.io',
+  'coinbase.com',
+  'bitget.com',
+  'kraken.com',
+  'kucoin.com',
+  'mexc.com',
+  'crypto.com',
+] as const;
+
 function safeExternalUrl(url: string | undefined | null): string | null {
   if (!url) return null;
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' ? parsed.toString() : null;
+    if (parsed.protocol !== 'https:') return null;
+    const hostname = parsed.hostname.toLowerCase();
+    const isAllowed = ALLOWED_EXCHANGE_DOMAINS.some(
+      (domain) => hostname === domain || hostname.endsWith(`.${domain}`),
+    );
+    return isAllowed ? parsed.toString() : null;
   } catch {
     return null;
   }

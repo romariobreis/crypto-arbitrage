@@ -47,22 +47,7 @@ export function OpportunityFiltersBar({
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         inputRef.current?.focus();
-        return;
       }
-
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
-
-      const active = document.activeElement;
-      if (
-        active instanceof HTMLElement &&
-        (active.matches('input, textarea, select, button, a, [contenteditable="true"]') ||
-          active.isContentEditable)
-      ) {
-        return;
-      }
-
-      e.preventDefault();
-      inputRef.current?.focus();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -88,7 +73,7 @@ export function OpportunityFiltersBar({
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={t('dashboard.filters.searchPlaceholder')}
-          className="w-full rounded-lg border border-[var(--control-border)] bg-[var(--bg-input)] pl-9 pr-8 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-indigo)] transition"
+          className="w-full rounded-lg border border-[var(--control-border)] bg-[var(--bg-input)] pl-9 pr-14 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-indigo)] transition"
         />
         {search ? (
           <button
@@ -96,13 +81,13 @@ export function OpportunityFiltersBar({
             data-testid="filter-search-clear"
             aria-label={t('dashboard.filters.clearSearch')}
             onClick={() => onSearchChange('')}
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-6 min-w-6 inline-flex items-center justify-center p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         ) : (
-          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border-subtle)]">
-            /
+          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border-subtle)] pointer-events-none">
+            Ctrl K
           </span>
         )}
       </div>

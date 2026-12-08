@@ -5,7 +5,7 @@ import { EXCHANGE_IDS, type ExchangeId } from '@arb/domain';
 import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { AppShell } from '../../app/layouts/AppShell.js';
 import { useAuth } from '../auth/AuthContext.js';
-import { apiClient } from '../../shared/api/client.js';
+import { apiClient, getAccessToken } from '../../shared/api/client.js';
 import { formatTimeHms } from '../../shared/utils/formatters.js';
 import { KpiSummaryRow } from './components/KpiSummaryRow.js';
 import { OpportunitiesTable, type TableSortBy } from './components/OpportunitiesTable.js';
@@ -124,11 +124,17 @@ export function DashboardPage() {
   const [prefsError, setPrefsError] = useState(false);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingRoutesRef = useRef<string[] | null>(null);
+  const disabledRoutesRef = useRef(disabledRoutes);
+  disabledRoutesRef.current = disabledRoutes;
+  const favoritePairsRef = useRef(favoritePairs);
+  favoritePairsRef.current = favoritePairs;
   const updatePreferencesRef = useRef(updatePreferences);
   updatePreferencesRef.current = updatePreferences;
 
   useEffect(() => {
-    setDisabledRoutes(preferences.disabledRoutes);
+    if (pendingRoutesRef.current === null) {
+      setDisabledRoutes(preferences.disabledRoutes);
+    }
     setFavoritePairs(preferences.favoritePairs);
   }, [preferences.disabledRoutes, preferences.favoritePairs]);
 
@@ -138,7 +144,7 @@ export function DashboardPage() {
         clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;
       }
-      if (pendingRoutesRef.current !== null) {
+      if (pendingRoutesRef.current !== null && getAccessToken()) {
         const pending = pendingRoutesRef.current;
         pendingRoutesRef.current = null;
         void updatePreferencesRef.current({ disabledRoutes: pending });
@@ -158,57 +164,73 @@ export function DashboardPage() {
     [updatePreferences, user],
   );
 
-  const persistRoutes = (nextRoutes: string[]) => {
-    setDisabledRoutes(nextRoutes);
-    pendingRoutesRef.current = nextRoutes;
-    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = setTimeout(() => {
-      syncTimerRef.current = null;
-      pendingRoutesRef.current = null;
-      void savePreferences({ disabledRoutes: nextRoutes });
-    }, 300);
-  };
+  const persistRoutes = useCallback(
+    (nextRoutes: string[]) => {
+      disabledRoutesRef.current = nextRoutes;
+      setDisabledRoutes(nextRoutes);
+      pendingRoutesRef.current = nextRoutes;
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      syncTimerRef.current = setTimeout(() => {
+        syncTimerRef.current = null;
+        pendingRoutesRef.current = null;
+        void savePreferences({ disabledRoutes: nextRoutes });
+      }, 300);
+    },
+    [savePreferences],
+  );
 
-  const handleToggleRoute = (routeKey: string) => {
-    const set = new Set(disabledRoutes);
-    if (set.has(routeKey)) {
-      set.delete(routeKey);
-    } else {
-      set.add(routeKey);
-    }
-    persistRoutes(Array.from(set));
-  };
-
-  const handleToggleBuyRow = (buy: ExchangeId) => {
-    const set = new Set(disabledRoutes);
-    const rowRoutes = EXCHANGE_IDS.filter((sell) => sell !== buy).map((sell) => `${buy}:${sell}`);
-    const allEnabled = rowRoutes.every((r) => !set.has(r));
-    for (const r of rowRoutes) {
-      if (allEnabled) {
-        set.add(r);
+  const handleToggleRoute = useCallback(
+    (routeKey: string) => {
+      const set = new Set(disabledRoutesRef.current);
+      if (set.has(routeKey)) {
+        set.delete(routeKey);
       } else {
-        set.delete(r);
+        set.add(routeKey);
       }
-    }
-    persistRoutes(Array.from(set));
-  };
+      persistRoutes(Array.from(set));
+    },
+    [persistRoutes],
+  );
 
-  const handleToggleSellCol = (sell: ExchangeId) => {
-    const set = new Set(disabledRoutes);
-    const colRoutes = EXCHANGE_IDS.filter((buy) => buy !== sell).map((buy) => `${buy}:${sell}`);
-    const allEnabled = colRoutes.every((r) => !set.has(r));
-    for (const r of colRoutes) {
-      if (allEnabled) {
-        set.add(r);
-      } else {
-        set.delete(r);
+  const handleToggleBuyRow = useCallback(
+    (buy: ExchangeId) => {
+      const set = new Set(disabledRoutesRef.current);
+      const rowRoutes = EXCHANGE_IDS.filter((sell) => sell !== buy).map((sell) => `${buy}:${sell}`);
+      const allEnabled = rowRoutes.every((r) => !set.has(r));
+      for (const r of rowRoutes) {
+        if (allEnabled) {
+          set.add(r);
+        } else {
+          set.delete(r);
+        }
       }
-    }
-    persistRoutes(Array.from(set));
-  };
+      persistRoutes(Array.from(set));
+    },
+    [persistRoutes],
+  );
 
-  const handleClearAll = () => persistRoutes([...ALL_DIRECTED_ROUTES]);
-  const handleSelectAll = () => persistRoutes([]);
+  const handleToggleSellCol = useCallback(
+    (sell: ExchangeId) => {
+      const set = new Set(disabledRoutesRef.current);
+      const colRoutes = EXCHANGE_IDS.filter((buy) => buy !== sell).map((buy) => `${buy}:${sell}`);
+      const allEnabled = colRoutes.every((r) => !set.has(r));
+      for (const r of colRoutes) {
+        if (allEnabled) {
+          set.add(r);
+        } else {
+          set.delete(r);
+        }
+      }
+      persistRoutes(Array.from(set));
+    },
+    [persistRoutes],
+  );
+
+  const handleClearRoutes = useCallback(
+    () => persistRoutes([...ALL_DIRECTED_ROUTES]),
+    [persistRoutes],
+  );
+  const handleSelectAllRoutes = useCallback(() => persistRoutes([]), [persistRoutes]);
 
   const handleResetFilters = () => {
     setSearch('');
@@ -228,18 +250,26 @@ export function DashboardPage() {
     search.trim() || spreadMin > 0 || volumeMin > 0 || networkMatch || onlyFavorites,
   );
 
-  const handleToggleFavorite = (pair: string) => {
-    const upper = pair.toUpperCase();
-    const set = new Set(favoritePairs.map((p) => p.toUpperCase()));
-    if (set.has(upper)) {
-      set.delete(upper);
-    } else {
-      set.add(upper);
-    }
-    const next = Array.from(set);
-    setFavoritePairs(next);
-    void savePreferences({ favoritePairs: next });
-  };
+  const handleToggleFavorite = useCallback(
+    (pair: string) => {
+      const upper = pair.toUpperCase();
+      const set = new Set(favoritePairsRef.current.map((p) => p.toUpperCase()));
+      if (set.has(upper)) {
+        set.delete(upper);
+      } else {
+        set.add(upper);
+      }
+      const next = Array.from(set);
+      favoritePairsRef.current = next;
+      setFavoritePairs(next);
+      void savePreferences({ favoritePairs: next });
+    },
+    [savePreferences],
+  );
+
+  const handleHideRow = useCallback((id: string) => {
+    setHiddenIds((prev) => new Set(prev).add(id));
+  }, []);
 
   const handleSortChange = (col: TableSortBy) => {
     if (sortBy === col) {
@@ -374,8 +404,8 @@ export function DashboardPage() {
               title={statusText}
             />
             <h1 className="text-lg font-bold tracking-tight">{t('dashboard.title')}</h1>
-            <span aria-live="polite" className="text-xs text-[var(--text-muted)]">
-              · {statusText} ·{' '}
+            <span className="text-xs text-[var(--text-muted)]">
+              · <span aria-live="polite">{statusText}</span> ·{' '}
               {t('dashboard.lastUpdate', {
                 time: lastUpdatedMs ? formatTimeHms(lastUpdatedMs) : '—',
               })}
@@ -426,7 +456,7 @@ export function DashboardPage() {
           <div
             role="alert"
             data-testid="sse-disconnected-banner"
-            className="sticky top-14 z-20 rounded-xl border border-[var(--accent-rose)]/40 bg-[var(--accent-rose)]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+            className="sticky top-14 z-20 rounded-xl border border-[var(--accent-rose)] bg-[var(--bg-card)] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
           >
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-[var(--accent-rose)] shrink-0 mt-0.5" />
@@ -451,7 +481,7 @@ export function DashboardPage() {
                   void refetch();
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-rose)]/40 bg-[var(--bg-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-rose)] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-rose)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               {t('dashboard.sse.reconnect')}
@@ -467,8 +497,8 @@ export function DashboardPage() {
           onToggleRoute={handleToggleRoute}
           onToggleBuyRow={handleToggleBuyRow}
           onToggleSellCol={handleToggleSellCol}
-          onClearAll={handleClearAll}
-          onSelectAll={handleSelectAll}
+          onClearAll={handleClearRoutes}
+          onSelectAll={handleSelectAllRoutes}
           defaultExpanded={false}
         />
 
@@ -495,7 +525,7 @@ export function DashboardPage() {
           sortDir={sortDir}
           onSortChange={handleSortChange}
           onToggleFavorite={handleToggleFavorite}
-          onHideRow={(id) => setHiddenIds((prev) => new Set(prev).add(id))}
+          onHideRow={handleHideRow}
           hiddenCount={hiddenIds.size}
           onRestoreHidden={() => setHiddenIds(new Set())}
           onResetEmpty={handleResetEmpty}

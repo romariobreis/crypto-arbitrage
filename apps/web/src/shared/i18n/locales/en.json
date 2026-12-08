@@ -235,7 +235,8 @@
       "grossProfit": "Gross profit",
       "tradeFees": "Trade fees (buy + sell)",
       "onChainWithdraw": "On-chain withdraw ({{network}})",
-      "finalNetProfit": "Net profit:"
+      "finalNetProfit": "Net profit:",
+      "offlineWarning": "Offline estimate — confirm against the order book before executing."
     },
     "notFound": "Opportunity not found or expired.",
     "infeasibleReasons": {
@@ -243,5 +244,8 @@
       "WITHDRAW_SUSPENDED": "Withdraw suspended",
       "DEPOSIT_SUSPENDED": "Deposit suspended"
     }
+  },
+  "table": {
+    "favorites": "Favorites"
   }
 }

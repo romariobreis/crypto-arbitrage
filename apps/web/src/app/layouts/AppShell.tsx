@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, LogOut, Moon, Sun, X } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, LogOut, Moon, Sun, X, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../features/auth/AuthContext.js';
 import { apiClient } from '../../shared/api/client.js';
@@ -151,7 +151,7 @@ export function AppShell({ children }: AppShellProps) {
                 className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <Activity className={`w-3.5 h-3.5 ${healthIconColor}`} />
-                <span className="hidden sm:inline">{healthSummary}</span>
+                <span>{healthSummary}</span>
               </button>
 
               {healthOpen && (
@@ -190,12 +190,18 @@ export function AppShell({ children }: AppShellProps) {
                   ) : (
                     <ul className="space-y-1.5 max-h-72 overflow-y-auto">
                       {exchanges.map((ex) => {
-                        const statusColor =
+                        const StatusIcon =
                           ex.status === 'healthy'
-                            ? 'bg-[var(--accent-emerald)]'
+                            ? CheckCircle2
                             : ex.status === 'degraded'
-                              ? 'bg-[var(--accent-amber)]'
-                              : 'bg-[var(--accent-rose)]';
+                              ? AlertTriangle
+                              : XCircle;
+                        const statusTextColor =
+                          ex.status === 'healthy'
+                            ? 'text-[var(--accent-emerald)]'
+                            : ex.status === 'degraded'
+                              ? 'text-[var(--accent-amber)]'
+                              : 'text-[var(--accent-rose)]';
                         const statusLabel =
                           ex.status === 'healthy'
                             ? t('health.healthy')
@@ -214,18 +220,20 @@ export function AppShell({ children }: AppShellProps) {
                         return (
                           <li
                             key={ex.exchange}
-                            className="flex items-center justify-between text-xs py-1 px-2 rounded-md bg-[var(--bg-elevated)]"
+                            className="flex items-center justify-between gap-2 text-xs py-1 px-2 rounded-md bg-[var(--bg-elevated)]"
                           >
-                            <span className="flex items-center gap-2 font-medium">
-                              <span
-                                className={`h-2 w-2 rounded-full ${statusColor}`}
+                            <span className="flex items-center gap-1.5 font-medium min-w-0">
+                              <StatusIcon
+                                className={`w-3.5 h-3.5 shrink-0 ${statusTextColor}`}
                                 aria-hidden="true"
                               />
-                              <span className="sr-only">{statusLabel}</span>
-                              {EXCHANGE_LABELS[ex.exchange]}
+                              <span className="truncate">{EXCHANGE_LABELS[ex.exchange]}</span>
                             </span>
-                            <span className="text-[11px] text-[var(--text-muted)]">
-                              {sourceLabel}
+                            <span className="flex items-center gap-1.5 shrink-0 text-[11px]">
+                              <span className={`font-medium ${statusTextColor}`}>
+                                {statusLabel}
+                              </span>
+                              <span className="text-[var(--text-muted)]">· {sourceLabel}</span>
                             </span>
                           </li>
                         );
