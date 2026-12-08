@@ -1,4 +1,7 @@
 {
+  "common": {
+    "language": "Language"
+  },
   "brand": {
     "name": "Spot × Spot",
     "subtitle": "Crypto Arbitrage"
@@ -12,7 +15,8 @@
     "themeDark": "Dark Theme",
     "themeLight": "Light Theme",
     "languagePtBr": "BR Português",
-    "languageEn": "US English"
+    "languageEn": "US English",
+    "skipToContent": "Skip to main content"
   },
   "health": {
     "title": "Exchanges Status",
@@ -58,6 +62,8 @@
     "lastUpdate": "Last {{time}}",
     "usdtBrl": "USDT/BRL",
     "refreshNow": "Refresh now",
+    "prefsError": "Could not save your preferences. Changes may not persist.",
+    "dismiss": "Dismiss",
     "sse": {
       "disconnectedTitle": "Live feed disconnected",
       "disconnectedDesc": "Displayed quotes may be frozen (last updated at {{time}}).",
@@ -93,6 +99,8 @@
       "toggleSellColAria": "Toggle all sell routes on {{exchange}}"
     },
     "filters": {
+      "sectionLabel": "Filters",
+      "searchLabel": "Search pair",
       "searchPlaceholder": "Search pair (BTC, SOL, PEPE...)",
       "clearSearch": "Clear search",
       "spreadMin": "Min. net spread",
@@ -131,6 +139,9 @@
       "restoreHidden": "Restore",
       "openExchanges": "Open exchanges",
       "toggleFavorite": "Favorite pair",
+      "favoritePair": "Favorite {{pair}}",
+      "hidePair": "Hide {{pair}}",
+      "agingStatus": "aging quote",
       "empty": "No opportunities found for the selected filters.",
       "resetEmptyCta": "Reset filters & restore routes"
     }

@@ -91,7 +91,10 @@ export function OpportunityDetailPage() {
           </Link>
         </div>
 
-        <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+        <section
+          aria-labelledby="opportunity-hero-title"
+          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5"
+        >
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
               <div
@@ -102,7 +105,10 @@ export function OpportunityDetailPage() {
                 {base}
               </div>
               <div>
-                <h1 className="text-2xl font-extrabold tracking-tight flex flex-wrap items-center gap-2">
+                <h1
+                  id="opportunity-hero-title"
+                  className="text-2xl font-extrabold tracking-tight flex flex-wrap items-center gap-2"
+                >
                   <span>
                     {base}
                     <span className="text-[var(--text-muted)] font-normal">/{quote}</span>
@@ -190,7 +196,7 @@ export function OpportunityDetailPage() {
           sellExchangeLabel={sellLabel}
         />
 
-        <NetProfitCalculator detail={detail} />
+        <NetProfitCalculator key={detail.id} detail={detail} />
 
         <ExchangeActionCards detail={detail} />
       </div>

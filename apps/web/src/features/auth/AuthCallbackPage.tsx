@@ -26,10 +26,14 @@ export function AuthCallbackPage() {
   }, [completeOAuthCallback, navigate]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4">
-      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-6 py-5 text-sm">
+    <main className="min-h-screen flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] px-4">
+      <div
+        role="status"
+        aria-live="polite"
+        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-6 py-5 text-sm"
+      >
         {failed ? t('auth.callbackError') : t('auth.callbackLoading')}
       </div>
-    </div>
+    </main>
   );
 }

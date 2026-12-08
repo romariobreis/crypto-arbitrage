@@ -36,15 +36,25 @@ const sharedEnv = {
   ...process.env,
 };
 
-sharedEnv.DATABASE_URL ??= 'postgresql://arb:arb@localhost:5433/crypto_arbitrage?schema=public';
-sharedEnv.REDIS_URL ??= 'redis://localhost:6379';
-sharedEnv.JWT_SECRET ??= 'dev-local-jwt-secret-change-in-prod-32chars';
-sharedEnv.CORS_ORIGINS ??= 'http://localhost:5173';
-sharedEnv.FRONTEND_URL ??= 'http://localhost:5173';
+const DEV_JWT_SECRET = 'dev-local-jwt-secret-change-in-prod-32chars';
+
+sharedEnv.DATABASE_URL =
+  sharedEnv.DATABASE_URL || 'postgresql://arb:arb@localhost:5433/crypto_arbitrage?schema=public';
+sharedEnv.REDIS_URL = sharedEnv.REDIS_URL || 'redis://localhost:6379';
+sharedEnv.JWT_SECRET = sharedEnv.JWT_SECRET || DEV_JWT_SECRET;
+if (
+  (process.env.NODE_ENV === 'production' || sharedEnv.NODE_ENV === 'production') &&
+  sharedEnv.JWT_SECRET === DEV_JWT_SECRET
+) {
+  console.error('❌ Refusing to start with the hardcoded dev JWT_SECRET when NODE_ENV=production.');
+  process.exit(1);
+}
+sharedEnv.CORS_ORIGINS = sharedEnv.CORS_ORIGINS || 'http://localhost:5173';
+sharedEnv.FRONTEND_URL = sharedEnv.FRONTEND_URL || 'http://localhost:5173';
 if (useMock) {
   sharedEnv.INGESTION_MODE = 'mock';
 } else {
-  sharedEnv.INGESTION_MODE ??= 'live';
+  sharedEnv.INGESTION_MODE = sharedEnv.INGESTION_MODE || 'live';
 }
 
 const COLORS = {
@@ -161,6 +171,7 @@ function startService(name, command, commandArgs) {
   child.on('exit', (code) => {
     if (!shuttingDown && code !== 0) {
       console.error(`${prefix} saiu com código ${code ?? 1}`);
+      shutdown(code ?? 1);
     }
   });
 

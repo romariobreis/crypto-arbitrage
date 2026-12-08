@@ -34,12 +34,12 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-10 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <main className="min-h-screen flex flex-col items-center justify-center px-4 py-10 bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <div className="absolute top-4 right-4 flex items-center gap-2">
         <button
           type="button"
           onClick={() => setAppLocale((i18n.language === 'en' ? 'pt-BR' : 'en') as SupportedLocale)}
-          className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          className="px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--control-border)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           {i18n.language === 'en' ? t('nav.languageEn') : t('nav.languagePtBr')}
         </button>
@@ -47,7 +47,7 @@ export function RegisterPage() {
           type="button"
           onClick={toggleTheme}
           aria-label={theme === 'dark' ? t('nav.themeLight') : t('nav.themeDark')}
-          className="p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          className="p-2 rounded-lg border border-[var(--control-border)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </button>
@@ -66,14 +66,18 @@ export function RegisterPage() {
           </p>
         </div>
 
-        {error && (
-          <div
-            role="alert"
-            className="mb-4 rounded-lg border border-[var(--accent-rose)]/40 bg-[var(--accent-rose)]/10 px-3 py-2 text-sm text-[var(--accent-rose)]"
-          >
-            {error}
-          </div>
-        )}
+        <div
+          id="auth-error"
+          role="alert"
+          aria-live="assertive"
+          className={
+            error
+              ? 'mb-4 rounded-lg border border-[var(--accent-rose)]/40 bg-[var(--accent-rose)]/10 px-3 py-2 text-sm text-[var(--accent-rose)]'
+              : 'sr-only'
+          }
+        >
+          {error ?? ''}
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -90,8 +94,10 @@ export function RegisterPage() {
               required
               minLength={2}
               value={name}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'auth-error' : undefined}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
+              className="w-full rounded-lg border border-[var(--control-border)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
             />
           </div>
 
@@ -109,8 +115,10 @@ export function RegisterPage() {
               required
               autoComplete="email"
               value={email}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'auth-error' : undefined}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
+              className="w-full rounded-lg border border-[var(--control-border)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
             />
           </div>
 
@@ -129,8 +137,10 @@ export function RegisterPage() {
               minLength={8}
               autoComplete="new-password"
               value={password}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'auth-error' : undefined}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
+              className="w-full rounded-lg border border-[var(--control-border)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
             />
           </div>
 
@@ -164,6 +174,6 @@ export function RegisterPage() {
           </Link>
         </p>
       </div>
-    </div>
+    </main>
   );
 }

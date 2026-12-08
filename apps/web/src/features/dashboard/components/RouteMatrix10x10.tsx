@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EXCHANGE_IDS, type ExchangeId } from '@arb/domain';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -20,7 +20,7 @@ interface RouteMatrix10x10Props {
   defaultExpanded?: boolean;
 }
 
-export function RouteMatrix10x10({
+export const RouteMatrix10x10 = memo(function RouteMatrix10x10({
   disabledRoutes,
   activeRouteKeys,
   onToggleRoute,
@@ -84,7 +84,7 @@ export function RouteMatrix10x10({
               type="button"
               data-testid="matrix-clear"
               onClick={onClearAll}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               {t('dashboard.matrix.clear')}
             </button>
@@ -92,7 +92,7 @@ export function RouteMatrix10x10({
               type="button"
               data-testid="matrix-select-all"
               onClick={onSelectAll}
-              className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               {t('dashboard.matrix.selectAll')}
             </button>
@@ -108,12 +108,16 @@ export function RouteMatrix10x10({
             <table className="w-full min-w-[816px] table-fixed border-collapse text-xs">
               <thead>
                 <tr>
-                  <th className="w-[136px] p-2 text-left font-medium italic text-[var(--text-muted)]">
+                  <th
+                    scope="col"
+                    className="w-[136px] p-2 text-left font-medium italic text-[var(--text-muted)]"
+                  >
                     {t('dashboard.matrix.buySellHeader')}
                   </th>
                   {EXCHANGE_IDS.map((sellEx) => (
                     <th
                       key={sellEx}
+                      scope="col"
                       className="p-1.5 text-center font-medium text-[var(--text-secondary)] min-w-[68px]"
                     >
                       <button
@@ -208,8 +212,8 @@ export function RouteMatrix10x10({
                             onClick={() => onToggleRoute(routeKey)}
                             className={`w-full h-7 rounded flex items-center justify-center gap-1 transition cursor-pointer ${
                               isEnabled
-                                ? 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--accent-indigo)]'
-                                : 'bg-transparent border border-transparent opacity-40 hover:opacity-75 hover:border-[var(--border-subtle)] text-[var(--text-muted)]'
+                                ? 'bg-[var(--bg-elevated)] border border-[var(--control-border)] hover:border-[var(--accent-indigo)] text-[var(--accent-indigo)]'
+                                : 'bg-[var(--bg-canvas)] border border-[var(--border-subtle)] hover:border-[var(--control-border)] text-[var(--text-muted)]'
                             }`}
                           >
                             <span className="text-[10px] font-bold leading-none">
@@ -237,7 +241,7 @@ export function RouteMatrix10x10({
               {t('dashboard.matrix.legendEnabled')}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-transparent border border-[var(--border-subtle)] opacity-45" />
+              <span className="h-2.5 w-2.5 rounded-sm bg-[var(--bg-canvas)] border border-[var(--border-subtle)]" />
               {t('dashboard.matrix.legendDisabled')}
             </span>
             <span className="inline-flex items-center gap-1.5">
@@ -249,4 +253,4 @@ export function RouteMatrix10x10({
       )}
     </section>
   );
-}
+});

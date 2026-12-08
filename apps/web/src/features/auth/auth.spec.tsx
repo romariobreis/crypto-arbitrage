@@ -1,14 +1,26 @@
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiClient, apiFetch, setAccessToken } from '../../shared/api/client.js';
+import {
+  apiClient,
+  apiFetch,
+  getAccessToken,
+  onSessionExpired,
+  refreshAccessSession,
+  setAccessToken,
+} from '../../shared/api/client.js';
 import i18n from '../../shared/i18n/index.js';
 import { AuthProvider } from './AuthContext.js';
 import { AuthCallbackPage } from './AuthCallbackPage.js';
 import { LoginPage } from './LoginPage.js';
 import { RegisterPage } from './RegisterPage.js';
+
+function createTestQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
 
 describe('Auth API client & pages', () => {
   const originalFetch = globalThis.fetch;
@@ -76,11 +88,13 @@ describe('Auth API client & pages', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <MemoryRouter>
-          <AuthProvider>
-            <LoginPage />
-          </AuthProvider>
-        </MemoryRouter>
+        <QueryClientProvider client={createTestQueryClient()}>
+          <MemoryRouter>
+            <AuthProvider>
+              <LoginPage />
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
       </I18nextProvider>,
     );
 
@@ -129,11 +143,13 @@ describe('Auth API client & pages', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <MemoryRouter>
-          <AuthProvider>
-            <RegisterPage />
-          </AuthProvider>
-        </MemoryRouter>
+        <QueryClientProvider client={createTestQueryClient()}>
+          <MemoryRouter>
+            <AuthProvider>
+              <RegisterPage />
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
       </I18nextProvider>,
     );
 
@@ -157,16 +173,110 @@ describe('Auth API client & pages', () => {
 
     render(
       <I18nextProvider i18n={i18n}>
-        <MemoryRouter>
-          <AuthProvider>
-            <AuthCallbackPage />
-          </AuthProvider>
-        </MemoryRouter>
+        <QueryClientProvider client={createTestQueryClient()}>
+          <MemoryRouter>
+            <AuthProvider>
+              <AuthCallbackPage />
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
       </I18nextProvider>,
     );
 
     await waitFor(() => {
       expect(screen.getByText('Não foi possível concluir o login com Google.')).toBeInTheDocument();
     });
+  });
+
+  it('deduplicates concurrent 401 refreshes via singleflight and does not resurrect token after logout', async () => {
+    setAccessToken('stale-jwt');
+    let refreshCalls = 0;
+    let resolveRefresh!: (resp: Response) => void;
+
+    globalThis.fetch = vi.fn((url: string | URL | Request, init?: RequestInit) => {
+      const s = String(url);
+      if (s.includes('/v1/auth/refresh')) {
+        refreshCalls += 1;
+        return new Promise<Response>((resolve) => {
+          resolveRefresh = resolve;
+        });
+      }
+      const headers = new Headers(init?.headers);
+      if (headers.get('Authorization') === 'Bearer fresh-jwt') {
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      }
+      return Promise.resolve(
+        new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 }),
+      );
+    }) as unknown as typeof fetch;
+
+    const p1 = apiFetch<{ ok: boolean }>('/v1/arbitrage');
+    const p2 = apiFetch<{ ok: boolean }>('/v1/fx/usdt-brl');
+
+    await waitFor(() => expect(refreshCalls).toBe(1));
+    resolveRefresh(
+      new Response(
+        JSON.stringify({
+          accessToken: 'fresh-jwt',
+          user: { id: 'u1', email: 'a@b.com', name: 'Tester', role: 'USER' },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+    expect(refreshCalls).toBe(1);
+
+    // If logout happens while refresh is in-flight, stale token is discarded
+    let resolveSecondRefresh!: (resp: Response) => void;
+    globalThis.fetch = vi.fn((url: string | URL | Request) => {
+      const s = String(url);
+      if (s.includes('/v1/auth/refresh')) {
+        return new Promise<Response>((resolve) => {
+          resolveSecondRefresh = resolve;
+        });
+      }
+      if (s.includes('/v1/auth/logout')) {
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return Promise.resolve(new Response(null, { status: 500 }));
+    }) as unknown as typeof fetch;
+
+    const pendingRefresh = refreshAccessSession();
+    await apiClient.logout();
+    resolveSecondRefresh(
+      new Response(
+        JSON.stringify({
+          accessToken: 'resurrected-jwt',
+          user: { id: 'u1', email: 'a@b.com', name: 'Tester', role: 'USER' },
+        }),
+        { status: 200 },
+      ),
+    );
+    expect(await pendingRefresh).toBeNull();
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('emits onSessionExpired on 401 refresh failure but preserves token on 500 error', async () => {
+    setAccessToken('existing-jwt');
+    const expiredListener = vi.fn();
+    const unsub = onSessionExpired(expiredListener);
+
+    globalThis.fetch = vi.fn(
+      async () => new Response(null, { status: 500 }),
+    ) as unknown as typeof fetch;
+    expect(await refreshAccessSession()).toBeNull();
+    expect(getAccessToken()).toBe('existing-jwt');
+    expect(expiredListener).not.toHaveBeenCalled();
+
+    globalThis.fetch = vi.fn(
+      async () => new Response(null, { status: 401 }),
+    ) as unknown as typeof fetch;
+    expect(await refreshAccessSession()).toBeNull();
+    expect(getAccessToken()).toBeNull();
+    expect(expiredListener).toHaveBeenCalledTimes(1);
+    unsub();
   });
 });

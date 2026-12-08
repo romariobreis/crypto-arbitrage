@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { EXCHANGE_IDS, type ExchangeId } from '@arb/domain';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw, X } from 'lucide-react';
 import { AppShell } from '../../app/layouts/AppShell.js';
 import { useAuth } from '../auth/AuthContext.js';
 import { apiClient } from '../../shared/api/client.js';
@@ -21,6 +21,14 @@ for (const buy of EXCHANGE_IDS) {
 }
 
 const FILTERS_STORAGE_KEY = 'arb:dashboard:filters';
+
+const ALLOWED_SORT_BY = new Set<TableSortBy>([
+  'netSpreadPct',
+  'grossSpreadPct',
+  'netProfitUsd',
+  'liquidity',
+  'updatedAtMs',
+]);
 
 interface StoredDashboardFilters {
   search: string;
@@ -60,7 +68,10 @@ function readStoredFilters(): StoredDashboardFilters {
           : 0,
       networkMatch: Boolean(parsed.networkMatch),
       onlyFavorites: Boolean(parsed.onlyFavorites),
-      sortBy: parsed.sortBy ?? 'netSpreadPct',
+      sortBy:
+        typeof parsed.sortBy === 'string' && ALLOWED_SORT_BY.has(parsed.sortBy as TableSortBy)
+          ? (parsed.sortBy as TableSortBy)
+          : 'netSpreadPct',
       sortDir: parsed.sortDir === 'asc' ? 'asc' : 'desc',
     };
   } catch {
@@ -71,9 +82,8 @@ function readStoredFilters(): StoredDashboardFilters {
 export function DashboardPage() {
   const { t } = useTranslation();
   const { user, preferences, updatePreferences } = useAuth();
-  const { opportunities, status, lastUpdatedMs, newIds, refetch } = useArbitrageStream(
-    Boolean(user),
-  );
+  const stream = useArbitrageStream(Boolean(user));
+  const { opportunities, status, lastUpdatedMs, newIds, refetch } = stream;
 
   const { data: fxData } = useQuery({
     queryKey: ['fx-usdt-brl'],
@@ -111,7 +121,11 @@ export function DashboardPage() {
 
   const [disabledRoutes, setDisabledRoutes] = useState<string[]>(preferences.disabledRoutes);
   const [favoritePairs, setFavoritePairs] = useState<string[]>(preferences.favoritePairs);
+  const [prefsError, setPrefsError] = useState(false);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingRoutesRef = useRef<string[] | null>(null);
+  const updatePreferencesRef = useRef(updatePreferences);
+  updatePreferencesRef.current = updatePreferences;
 
   useEffect(() => {
     setDisabledRoutes(preferences.disabledRoutes);
@@ -120,15 +134,38 @@ export function DashboardPage() {
 
   useEffect(() => {
     return () => {
-      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      if (syncTimerRef.current) {
+        clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = null;
+      }
+      if (pendingRoutesRef.current !== null) {
+        const pending = pendingRoutesRef.current;
+        pendingRoutesRef.current = null;
+        void updatePreferencesRef.current({ disabledRoutes: pending });
+      }
     };
   }, []);
 
+  const savePreferences = useCallback(
+    async (patch: Parameters<typeof updatePreferences>[0]) => {
+      const updated = await updatePreferences(patch);
+      if (user && !updated) {
+        setPrefsError(true);
+      } else if (updated) {
+        setPrefsError(false);
+      }
+    },
+    [updatePreferences, user],
+  );
+
   const persistRoutes = (nextRoutes: string[]) => {
     setDisabledRoutes(nextRoutes);
+    pendingRoutesRef.current = nextRoutes;
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     syncTimerRef.current = setTimeout(() => {
-      void updatePreferences({ disabledRoutes: nextRoutes });
+      syncTimerRef.current = null;
+      pendingRoutesRef.current = null;
+      void savePreferences({ disabledRoutes: nextRoutes });
     }, 300);
   };
 
@@ -201,7 +238,7 @@ export function DashboardPage() {
     }
     const next = Array.from(set);
     setFavoritePairs(next);
-    void updatePreferences({ favoritePairs: next });
+    void savePreferences({ favoritePairs: next });
   };
 
   const handleSortChange = (col: TableSortBy) => {
@@ -213,13 +250,18 @@ export function DashboardPage() {
     }
   };
 
-  const activeRouteKeys = useMemo(() => {
+  const activeRouteKeyString = useMemo(() => {
     const keys = new Set<string>();
     for (const opp of opportunities) {
       keys.add(`${opp.buyExchange}:${opp.sellExchange}`);
     }
-    return keys;
+    return Array.from(keys).sort().join(',');
   }, [opportunities]);
+
+  const activeRouteKeys = useMemo(
+    () => (activeRouteKeyString ? new Set(activeRouteKeyString.split(',')) : new Set<string>()),
+    [activeRouteKeyString],
+  );
 
   const { filteredItems, kpis, bestPair } = useMemo(() => {
     const disabledSet = new Set(disabledRoutes);
@@ -332,8 +374,11 @@ export function DashboardPage() {
               title={statusText}
             />
             <h1 className="text-lg font-bold tracking-tight">{t('dashboard.title')}</h1>
-            <span className="text-xs text-[var(--text-muted)]">
-              · {statusText} · {t('dashboard.lastUpdate', { time: formatTimeHms(lastUpdatedMs) })}
+            <span aria-live="polite" className="text-xs text-[var(--text-muted)]">
+              · {statusText} ·{' '}
+              {t('dashboard.lastUpdate', {
+                time: lastUpdatedMs ? formatTimeHms(lastUpdatedMs) : '—',
+              })}
             </span>
           </div>
 
@@ -353,18 +398,35 @@ export function DashboardPage() {
               onClick={() => void refetch()}
               aria-label={t('dashboard.refreshNow')}
               title={t('dashboard.refreshNow')}
-              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition cursor-pointer"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--control-border)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
+        {prefsError && (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--accent-amber)]/40 bg-[var(--accent-amber)]/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-[var(--text-primary)]"
+          >
+            <span>{t('dashboard.prefsError')}</span>
+            <button
+              type="button"
+              onClick={() => setPrefsError(false)}
+              aria-label={t('dashboard.dismiss')}
+              className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {status === 'disconnected' && (
           <div
             role="alert"
             data-testid="sse-disconnected-banner"
-            className="sticky top-0 z-20 rounded-xl border border-[var(--accent-rose)]/40 bg-[var(--accent-rose)]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+            className="sticky top-14 z-20 rounded-xl border border-[var(--accent-rose)]/40 bg-[var(--accent-rose)]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
           >
             <div className="flex items-start gap-2.5">
               <AlertTriangle className="w-4 h-4 text-[var(--accent-rose)] shrink-0 mt-0.5" />
@@ -373,13 +435,22 @@ export function DashboardPage() {
                   {t('dashboard.sse.disconnectedTitle')}
                 </div>
                 <div className="text-xs text-[var(--text-secondary)]">
-                  {t('dashboard.sse.disconnectedDesc', { time: formatTimeHms(lastUpdatedMs) })}
+                  {t('dashboard.sse.disconnectedDesc', {
+                    time: lastUpdatedMs ? formatTimeHms(lastUpdatedMs) : '—',
+                  })}
                 </div>
               </div>
             </div>
             <button
               type="button"
-              onClick={() => void refetch()}
+              onClick={() => {
+                const reconnect = (stream as unknown as { reconnect?: () => void }).reconnect;
+                if (reconnect) {
+                  reconnect();
+                } else {
+                  void refetch();
+                }
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-rose)]/40 bg-[var(--bg-card)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-rose)] cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />

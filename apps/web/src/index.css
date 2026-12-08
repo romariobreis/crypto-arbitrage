@@ -14,6 +14,7 @@
   --bg-input: #0c0e13;
   --border-subtle: #202430;
   --border-strong: #2e3445;
+  --control-border: #6b7385;
   --text-primary: #f3f4f6;
   --text-secondary: #9ca3af;
   --text-muted: #8b93a5;
@@ -31,12 +32,13 @@
   --bg-input: #ffffff;
   --border-subtle: #e2e5ec;
   --border-strong: #cbd2df;
+  --control-border: #6b7280;
   --text-primary: #111318;
   --text-secondary: #4b5563;
-  --text-muted: #64748b;
-  --accent-indigo: #0284c7;
-  --accent-emerald: #059669;
-  --accent-rose: #dc2626;
+  --text-muted: #596579;
+  --accent-indigo: #0369a1;
+  --accent-emerald: #047857;
+  --accent-rose: #c81e1e;
   --accent-amber: #b45309;
 }
 
@@ -75,4 +77,15 @@ body {
 :focus-visible {
   outline: 2px solid var(--accent-indigo);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
 }

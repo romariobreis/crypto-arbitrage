@@ -259,18 +259,26 @@ describe.skipIf(!hasInfra)('Arbitrage API Gateway Integration', () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it('opens SSE stream via query token with CORS & SSE headers, initial snapshot, and live update', async () => {
+  it('rejects query token on /v1/arbitrage/stream without Authorization header (401)', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: `/v1/arbitrage/stream?token=${encodeURIComponent(accessToken)}`,
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('opens SSE stream via Authorization Bearer header with CORS & SSE headers, initial snapshot, and live update', async () => {
     await app.listen(0, '127.0.0.1');
     const baseUrl = await app.getUrl();
     const controller = new AbortController();
 
-    const response = await fetch(
-      `${baseUrl}/v1/arbitrage/stream?token=${encodeURIComponent(accessToken)}`,
-      {
-        signal: controller.signal,
-        headers: { Origin: 'http://localhost:5173' },
+    const response = await fetch(`${baseUrl}/v1/arbitrage/stream`, {
+      signal: controller.signal,
+      headers: {
+        Origin: 'http://localhost:5173',
+        Authorization: `Bearer ${accessToken}`,
       },
-    );
+    });
 
     expect(response.status).toBe(200);
     expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
@@ -278,10 +286,20 @@ describe.skipIf(!hasInfra)('Arbitrage API Gateway Integration', () => {
     expect(response.headers.get('x-accel-buffering')).toBe('no');
 
     const reader = response.body!.getReader();
-    const first = await reader.read();
-    const chunk = new TextDecoder().decode(first.value);
-    expect(chunk).toContain('event: snapshot');
-    expect(chunk).toContain('ENS-USDT:okx:gateio');
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const readUntil = async (needle: string): Promise<string> => {
+      while (!buffer.includes(needle)) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+      }
+      return buffer;
+    };
+
+    const snapshotText = await readUntil('ENS-USDT:okx:gateio');
+    expect(snapshotText).toContain('event: snapshot');
+    expect(snapshotText).toContain('ENS-USDT:okx:gateio');
 
     // Allow shared Redis subscriber to finish connecting, then publish an update
     await new Promise((r) => setTimeout(r, 80));
@@ -295,9 +313,8 @@ describe.skipIf(!hasInfra)('Arbitrage API Gateway Integration', () => {
       }),
     );
 
-    const second = await reader.read();
-    const updateChunk = new TextDecoder().decode(second.value);
-    expect(updateChunk).toContain('event: update');
+    const updateText = await readUntil('event: update');
+    expect(updateText).toContain('event: update');
 
     controller.abort();
   });

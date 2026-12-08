@@ -12,6 +12,16 @@ interface ExchangeActionCardsProps {
   detail: OpportunityDetailResponse;
 }
 
+function safeExternalUrl(url: string | undefined | null): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ExchangeActionCards({ detail }: ExchangeActionCardsProps) {
   const { t } = useTranslation();
   const [base] = detail.pair.split('-');
@@ -31,6 +41,8 @@ export function ExchangeActionCards({ detail }: ExchangeActionCardsProps) {
 
   const withdrawFeeUsd = recBuyNet ? recBuyNet.withdrawFee * detail.buyAsk : 5.0;
   const isViable = detail.executable && detail.netProfitUsd > 0;
+  const safeBuyUrl = safeExternalUrl(detail.buyExchangeUrl);
+  const safeSellUrl = safeExternalUrl(detail.sellExchangeUrl);
 
   return (
     <section className="space-y-3">
@@ -97,16 +109,28 @@ export function ExchangeActionCards({ detail }: ExchangeActionCardsProps) {
             </dl>
           </div>
 
-          <a
-            href={detail.buyExchangeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="open-buy-exchange"
-            className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs py-2.5 transition"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            {t('detail.exchanges.openExchange', { exchange: buyLabel })}
-          </a>
+          {safeBuyUrl ? (
+            <a
+              href={safeBuyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="open-buy-exchange"
+              className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs py-2.5 transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {t('detail.exchanges.openExchange', { exchange: buyLabel })}
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              data-testid="open-buy-exchange"
+              className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600/40 text-white/60 font-bold text-xs py-2.5 cursor-not-allowed"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {t('detail.exchanges.openExchange', { exchange: buyLabel })}
+            </button>
+          )}
         </div>
 
         <div className="rounded-xl border border-rose-500/30 bg-[var(--bg-card)] p-4 flex flex-col justify-between">
@@ -160,16 +184,28 @@ export function ExchangeActionCards({ detail }: ExchangeActionCardsProps) {
             </dl>
           </div>
 
-          <a
-            href={detail.sellExchangeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="open-sell-exchange"
-            className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs py-2.5 transition"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            {t('detail.exchanges.openExchange', { exchange: sellLabel })}
-          </a>
+          {safeSellUrl ? (
+            <a
+              href={safeSellUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="open-sell-exchange"
+              className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs py-2.5 transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {t('detail.exchanges.openExchange', { exchange: sellLabel })}
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              data-testid="open-sell-exchange"
+              className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600/40 text-white/60 font-bold text-xs py-2.5 cursor-not-allowed"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {t('detail.exchanges.openExchange', { exchange: sellLabel })}
+            </button>
+          )}
         </div>
       </div>
     </section>

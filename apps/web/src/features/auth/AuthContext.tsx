@@ -1,5 +1,20 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
-import { apiClient, refreshAccessSession, setAccessToken } from '../../shared/api/client.js';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  apiClient,
+  onSessionExpired,
+  refreshAccessSession,
+  setAccessToken,
+} from '../../shared/api/client.js';
 import type { PublicUser, UserPreferences } from '../../shared/api/types.js';
 import { setAppLocale } from '../../shared/i18n/index.js';
 import { useTheme } from '../../shared/theme/useTheme.js';
@@ -29,6 +44,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState<UserPreferences>(DEFAULT_PREFERENCES);
   const [isLoading, setIsLoading] = useState(true);
   const { setTheme } = useTheme();
+  const queryClient = useQueryClient();
+  const patchSeqRef = useRef(0);
 
   const applyPreferences = useCallback(
     (prefs: UserPreferences) => {
@@ -38,6 +55,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [setTheme],
   );
+
+  const clearLocalSession = useCallback(() => {
+    setAccessToken(null);
+    setUser(null);
+    setPreferences(DEFAULT_PREFERENCES);
+    try {
+      sessionStorage.removeItem('arb:dashboard:filters');
+    } catch {
+      // Ignore storage access errors
+    }
+    queryClient.clear();
+  }, [queryClient]);
 
   const loadPreferences = useCallback(async () => {
     try {
@@ -49,14 +78,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applyPreferences]);
 
   useEffect(() => {
+    return onSessionExpired(clearLocalSession);
+  }, [clearLocalSession]);
+
+  useEffect(() => {
     let active = true;
     (async () => {
       try {
         const session = await refreshAccessSession();
         if (!active) return;
         if (session) {
+          let prefs: UserPreferences | null = null;
+          try {
+            prefs = await apiClient.getPreferences();
+          } catch {
+            // Keep local defaults if preferences fetch fails
+          }
+          if (!active) return;
           setUser(session.user);
-          await loadPreferences();
+          if (prefs) {
+            applyPreferences(prefs);
+          }
         }
       } finally {
         if (active) setIsLoading(false);
@@ -65,7 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [loadPreferences]);
+  }, [applyPreferences]);
 
   const login = useCallback(
     async (input: { email: string; password: string }) => {
@@ -86,11 +128,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await apiClient.logout();
-    setAccessToken(null);
-    setUser(null);
-    setPreferences(DEFAULT_PREFERENCES);
-  }, []);
+    try {
+      await apiClient.logout();
+    } finally {
+      clearLocalSession();
+    }
+  }, [clearLocalSession]);
 
   const completeOAuthCallback = useCallback(async () => {
     const session = await refreshAccessSession();
@@ -102,40 +145,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updatePreferences = useCallback(
     async (patch: Partial<UserPreferences>): Promise<UserPreferences | null> => {
-      setPreferences((prev) => {
-        const optimistic = { ...prev, ...patch };
-        if (patch.theme) setTheme(patch.theme);
-        if (patch.locale) setAppLocale(patch.locale);
-        return optimistic;
-      });
+      setPreferences((prev) => ({ ...prev, ...patch }));
+      if (patch.theme) setTheme(patch.theme);
+      if (patch.locale) setAppLocale(patch.locale);
+
       if (!user) return null;
-      try {
-        const updated = await apiClient.patchPreferences(patch);
-        setPreferences(updated);
-        return updated;
-      } catch {
-        return null;
+
+      const seq = ++patchSeqRef.current;
+      const updated = await apiClient.patchPreferences(patch);
+      if (seq === patchSeqRef.current) {
+        applyPreferences(updated);
       }
+      return updated;
     },
-    [setTheme, user],
+    [applyPreferences, setTheme, user],
   );
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        preferences,
-        isLoading,
-        login,
-        register,
-        logout,
-        completeOAuthCallback,
-        updatePreferences,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      preferences,
+      isLoading,
+      login,
+      register,
+      logout,
+      completeOAuthCallback,
+      updatePreferences,
+    }),
+    [
+      user,
+      preferences,
+      isLoading,
+      login,
+      register,
+      logout,
+      completeOAuthCallback,
+      updatePreferences,
+    ],
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

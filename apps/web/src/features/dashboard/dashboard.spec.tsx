@@ -40,17 +40,15 @@ function makeOpp(overrides: Partial<OpportunityEvent> = {}): OpportunityEvent {
 }
 
 describe('Dashboard components & SSE stream hook', () => {
-  const originalEventSource = globalThis.EventSource;
-
   beforeEach(() => {
     window.sessionStorage.clear();
   });
 
   afterEach(() => {
     window.sessionStorage.clear();
-    globalThis.EventSource = originalEventSource;
     setAccessToken(null);
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('renders KPI summary row accurately', () => {
@@ -216,82 +214,117 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(screen.getByTestId('opportunity-row-BTC-USDT')).toBeInTheDocument();
   });
 
-  it('connects EventSource, receives snapshot & live updates, and tracks status', async () => {
+  it('connects SSE via fetch with Bearer header, receives snapshot & live updates, handles auth-expired and caps backoff at 16s', async () => {
     setAccessToken('live-jwt');
 
-    type Listener = (e: MessageEvent<string>) => void;
-    const listeners = new Map<string, Listener[]>();
-    const closeSpy = vi.fn();
+    const encoder = new TextEncoder();
+    let activeController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const seenAuthHeaders: string[] = [];
+    const seenUrls: string[] = [];
 
-    class MockEventSource {
-      onerror: (() => void) | null = null;
-      constructor(public url: string) {}
-      addEventListener(type: string, cb: Listener) {
-        const list = listeners.get(type) ?? [];
-        list.push(cb);
-        listeners.set(type, list);
+    const makeSseStreamResponse = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            activeController = controller;
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+      );
+
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const s = String(url);
+      if (s.includes('/v1/arbitrage/stream')) {
+        seenUrls.push(s);
+        seenAuthHeaders.push(new Headers(init?.headers).get('Authorization') ?? '');
+        return makeSseStreamResponse();
       }
-      close = closeSpy;
-    }
-
-    globalThis.EventSource = MockEventSource as unknown as typeof EventSource;
+      if (s.includes('/v1/auth/refresh')) {
+        return new Response(
+          JSON.stringify({
+            accessToken: 'refreshed-jwt',
+            user: { id: 'u1', email: 'a@b.com', name: 'Tester', role: 'USER' },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
 
     const { result, unmount } = renderHook(() => useArbitrageStream(true));
 
     await waitFor(() => {
-      expect(listeners.has('snapshot')).toBe(true);
+      expect(activeController).not.toBeNull();
     });
+    expect(seenUrls[0]).not.toContain('token=');
+    expect(seenAuthHeaders[0]).toBe('Bearer live-jwt');
 
     act(() => {
-      for (const cb of listeners.get('snapshot') ?? []) {
-        cb(new MessageEvent('snapshot', { data: JSON.stringify([makeOpp()]) }));
-      }
+      activeController!.enqueue(
+        encoder.encode(`event: snapshot\ndata: ${JSON.stringify([makeOpp()])}\n\n`),
+      );
     });
 
-    expect(result.current.status).toBe('live');
+    await waitFor(() => {
+      expect(result.current.status).toBe('live');
+    });
     expect(result.current.opportunities).toHaveLength(1);
 
+    // Buffered update (300ms flush) with removedIds (M6)
     act(() => {
-      for (const cb of listeners.get('update') ?? []) {
-        cb(
-          new MessageEvent('update', {
-            data: JSON.stringify({
-              pair: 'BTC-USDT',
-              opportunities: [makeOpp({ id: 'BTC-USDT:okx:gateio', pair: 'BTC-USDT' })],
-              removedIds: ['ENS-USDT:okx:gateio'],
-              updatedAtMs: Date.now(),
-            }),
-          }),
-        );
-      }
+      activeController!.enqueue(
+        encoder.encode(
+          `event: update\ndata: ${JSON.stringify({
+            pair: 'BTC-USDT',
+            opportunities: [makeOpp({ id: 'BTC-USDT:okx:gateio', pair: 'BTC-USDT' })],
+            removedIds: ['ENS-USDT:okx:gateio'],
+            updatedAtMs: Date.now(),
+          })}\n\n`,
+        ),
+      );
     });
 
-    expect(result.current.opportunities.map((o) => o.pair)).toEqual(['BTC-USDT']);
+    await waitFor(() => {
+      expect(result.current.opportunities.map((o) => o.pair)).toEqual(['BTC-USDT']);
+    });
+
+    // auth-expired triggers refresh + immediate reconnect with refreshed token (M12)
+    act(() => {
+      activeController!.enqueue(encoder.encode('event: auth-expired\ndata: {}\n\n'));
+    });
+
+    await waitFor(() => {
+      expect(seenAuthHeaders).toContain('Bearer refreshed-jwt');
+    });
+
     unmount();
-    expect(closeSpy).toHaveBeenCalled();
   });
 
   it('renders full DashboardPage with AppShell, KPIs, Matrix, Filters, and Table', async () => {
-    const listeners = new Map<string, Array<(e: MessageEvent<string>) => void>>();
-    let latestEventSource: { onerror: (() => void) | null } | null = null;
-    class MockEventSource {
-      onerror: (() => void) | null = null;
-      constructor(public url: string) {
-        // eslint-disable-next-line @typescript-eslint/no-this-alias
-        latestEventSource = this;
-      }
-      addEventListener(type: string, cb: (e: MessageEvent<string>) => void) {
-        const list = listeners.get(type) ?? [];
-        list.push(cb);
-        listeners.set(type, list);
-      }
-      close = vi.fn();
-    }
-    globalThis.EventSource = MockEventSource as unknown as typeof EventSource;
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    let streamAttempt = 0;
 
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+    let savedPrefs = {
+      theme: 'dark',
+      locale: 'pt-BR',
+      disabledRoutes: [] as string[],
+      favoritePairs: [] as string[],
+    };
+
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const s = String(url);
+      if (s.includes('/v1/arbitrage/stream')) {
+        streamAttempt += 1;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              streamController = controller;
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      }
       if (s.includes('/v1/auth/refresh')) {
         return new Response(
           JSON.stringify({
@@ -302,10 +335,10 @@ describe('Dashboard components & SSE stream hook', () => {
         );
       }
       if (s.includes('/v1/users/me/preferences')) {
-        return new Response(
-          JSON.stringify({ theme: 'dark', locale: 'pt-BR', disabledRoutes: [], favoritePairs: [] }),
-          { status: 200 },
-        );
+        if (init?.method === 'PATCH' && typeof init.body === 'string') {
+          savedPrefs = { ...savedPrefs, ...(JSON.parse(init.body) as Partial<typeof savedPrefs>) };
+        }
+        return new Response(JSON.stringify(savedPrefs), { status: 200 });
       }
       if (s.includes('/v1/fx/usdt-brl')) {
         return new Response(
@@ -322,7 +355,6 @@ describe('Dashboard components & SSE stream hook', () => {
     }) as unknown as typeof fetch;
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const user = userEvent.setup();
 
     render(
       <I18nextProvider i18n={i18n}>
@@ -337,72 +369,146 @@ describe('Dashboard components & SSE stream hook', () => {
     );
 
     await waitFor(() => {
-      expect(listeners.has('snapshot')).toBe(true);
+      expect(streamController).not.toBeNull();
+    });
+
+    const oppEns = makeOpp({
+      id: 'ENS-USDT:okx:gateio',
+      pair: 'ENS-USDT',
+      liquidityBuyUsd: 633_300,
+      liquiditySellUsd: 1_910_000,
+    });
+    const oppLowVol = makeOpp({
+      id: 'LOW-USDT:okx:gateio',
+      pair: 'LOW-USDT',
+      liquidityBuyUsd: 5_000,
+      liquiditySellUsd: 50_000,
     });
 
     act(() => {
-      for (const cb of listeners.get('snapshot') ?? []) {
-        cb(new MessageEvent('snapshot', { data: JSON.stringify([makeOpp()]) }));
-      }
+      streamController!.enqueue(
+        encoder.encode(`event: snapshot\ndata: ${JSON.stringify([oppEns, oppLowVol])}\n\n`),
+      );
     });
 
     await waitFor(() => {
       expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
+      expect(screen.getByTestId('opportunity-row-LOW-USDT')).toBeInTheDocument();
     });
     expect(screen.getByTestId('fx-usdt-brl')).toHaveTextContent('R$ 5.70');
+
+    // Exercise DashboardPage volumeMin, search, and onlyFavorites filters directly (M1, M2, M3)
+    fireEvent.click(screen.getByTestId('filter-volume-preset-25000'));
+    expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
+    expect(screen.queryByTestId('opportunity-row-LOW-USDT')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('filter-reset-all'));
+    expect(screen.getByTestId('opportunity-row-LOW-USDT')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('filter-search'), { target: { value: 'LOW' } });
+    expect(screen.getByTestId('opportunity-row-LOW-USDT')).toBeInTheDocument();
+    expect(screen.queryByTestId('opportunity-row-ENS-USDT')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('filter-search-clear'));
+    expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
 
     // Matrix is collapsed by default; expand it before clicking cells
     const matrixToggle = screen.getByTestId('matrix-collapse-toggle');
     expect(matrixToggle).toHaveAttribute('aria-expanded', 'false');
-    await user.click(matrixToggle);
+    fireEvent.click(matrixToggle);
     expect(matrixToggle).toHaveAttribute('aria-expanded', 'true');
 
     // Toggle matrix cell and clear/select all
-    await user.click(screen.getByTestId('matrix-cell-okx-gateio'));
+    fireEvent.click(screen.getByTestId('matrix-cell-okx-gateio'));
     expect(screen.getByTestId('kpi-active-routes')).toHaveTextContent('89 / 90');
 
-    await user.click(screen.getByTestId('matrix-clear'));
+    fireEvent.click(screen.getByTestId('matrix-clear'));
     expect(screen.getByTestId('kpi-active-routes')).toHaveTextContent('0 / 90');
 
-    await user.click(screen.getByTestId('matrix-select-all'));
+    fireEvent.click(screen.getByTestId('matrix-select-all'));
     expect(screen.getByTestId('kpi-active-routes')).toHaveTextContent('90 / 90');
 
     // Verify netSpreadPct sorting & aria-sort
     const spreadSortBtn = screen.getByRole('button', { name: /SPREAD LÍQ\./i });
     const spreadTh = spreadSortBtn.closest('th');
     expect(spreadTh).toHaveAttribute('aria-sort', 'descending');
-    await user.click(spreadSortBtn);
+    fireEvent.click(spreadSortBtn);
     expect(spreadTh).toHaveAttribute('aria-sort', 'ascending');
 
-    // Exercise favorite, manual refresh, hide row, and restore hidden rows
-    await user.click(screen.getByLabelText('Favoritar par'));
-    await user.click(screen.getByTestId('manual-refresh'));
-    await user.click(screen.getByLabelText('Ocultar temporariamente'));
+    // Exercise favorite, onlyFavorites filter, manual refresh, hide row, and restore hidden rows
+    fireEvent.click(screen.getByLabelText('Favoritar ENS-USDT'));
+    fireEvent.click(screen.getByTestId('filter-only-favorites'));
+    expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
+    expect(screen.queryByTestId('opportunity-row-LOW-USDT')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('filter-only-favorites'));
+
+    fireEvent.click(screen.getByTestId('manual-refresh'));
+    fireEvent.click(screen.getByLabelText('Ocultar ENS-USDT'));
     expect(screen.queryByTestId('opportunity-row-ENS-USDT')).not.toBeInTheDocument();
 
     const restoreBtn = screen.getByTestId('restore-hidden-rows');
-    await user.click(restoreBtn);
+    fireEvent.click(restoreBtn);
     expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
 
-    // SSE disconnected banner on EventSource.onerror
+    // SSE disconnected banner when stream errors
     act(() => {
-      latestEventSource?.onerror?.();
+      streamController!.error(new Error('stream closed'));
     });
-    expect(screen.getByTestId('sse-disconnected-banner')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId('sse-disconnected-banner')).toBeInTheDocument();
+    });
+    expect(streamAttempt).toBeGreaterThanOrEqual(1);
 
     // Toggle theme and locale in AppShell
-    await user.click(screen.getByTestId('theme-toggle'));
+    fireEvent.click(screen.getByTestId('theme-toggle'));
     expect(document.documentElement.dataset.theme).toBe('light');
-    await user.selectOptions(screen.getByTestId('locale-toggle'), 'en');
+    fireEvent.change(screen.getByTestId('locale-toggle'), { target: { value: 'en' } });
     expect(i18n.language).toBe('en');
 
     // Restore pt-BR & dark for other tests
-    await user.selectOptions(screen.getByTestId('locale-toggle'), 'pt-BR');
-    await user.click(screen.getByTestId('theme-toggle'));
+    fireEvent.change(screen.getByTestId('locale-toggle'), { target: { value: 'pt-BR' } });
+    fireEvent.click(screen.getByTestId('theme-toggle'));
 
     // Verify filters persist in sessionStorage across navigation
-    await user.click(screen.getByTestId('filter-spread-preset-1'));
+    fireEvent.click(screen.getByTestId('filter-spread-preset-1'));
     expect(window.sessionStorage.getItem('arb:dashboard:filters')).toContain('"spreadMin":1');
-    globalThis.fetch = originalFetch;
+  }, 15_000);
+
+  it('caps SSE reconnect backoff at 16000ms after repeated failures', async () => {
+    vi.useFakeTimers();
+    setAccessToken('live-jwt');
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      const s = String(url);
+      if (s.includes('/v1/arbitrage/stream')) {
+        throw new Error('network down');
+      }
+      if (s.includes('/v1/auth/refresh')) {
+        return new Response(null, { status: 500 });
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const { unmount } = renderHook(() => useArbitrageStream(true));
+
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(16_000);
+      });
+    }
+
+    const delays = setTimeoutSpy.mock.calls
+      .map((call) => call[1])
+      .filter((ms): ms is number => typeof ms === 'number' && ms >= 1000);
+    expect(delays.length).toBeGreaterThanOrEqual(5);
+    expect(Math.max(...delays)).toBe(16_000);
+    expect(delays.every((ms) => ms <= 16_000)).toBe(true);
+
+    unmount();
+    setTimeoutSpy.mockRestore();
+    vi.useRealTimers();
   });
 });

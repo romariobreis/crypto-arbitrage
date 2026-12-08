@@ -21,9 +21,11 @@ export function AppShell({ children }: AppShellProps) {
   const [healthOpen, setHealthOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const dialogHeadingRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!healthOpen) return;
+    dialogHeadingRef.current?.focus();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -95,6 +97,12 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-[var(--bg-card)] focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-[var(--text-primary)] focus:border focus:border-[var(--accent-indigo)]"
+      >
+        {t('nav.skipToContent')}
+      </a>
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-card)]/95 backdrop-blur">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -112,10 +120,10 @@ export function AppShell({ children }: AppShellProps) {
           <div className="flex items-center gap-2">
             <select
               data-testid="locale-toggle"
-              aria-label="Language"
+              aria-label={t('common.language')}
               value={currentLocale}
               onChange={(e) => handleLocaleChange(e.target.value as SupportedLocale)}
-              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:border-[var(--accent-indigo)]"
+              className="h-8 rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:border-[var(--accent-indigo)]"
             >
               <option value="pt-BR">{t('nav.languagePtBr')}</option>
               <option value="en">{t('nav.languageEn')}</option>
@@ -127,7 +135,7 @@ export function AppShell({ children }: AppShellProps) {
               onClick={handleToggleTheme}
               aria-label={theme === 'dark' ? t('nav.themeLight') : t('nav.themeDark')}
               title={theme === 'dark' ? t('nav.themeLight') : t('nav.themeDark')}
-              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -139,8 +147,8 @@ export function AppShell({ children }: AppShellProps) {
                 data-testid="exchange-health-trigger"
                 onClick={() => setHealthOpen((prev) => !prev)}
                 aria-expanded={healthOpen}
-                aria-label={t('nav.exchangesHealth')}
-                className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                aria-label={`${healthSummary} ${t('nav.exchangesHealth')}`}
+                className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <Activity className={`w-3.5 h-3.5 ${healthIconColor}`} />
                 <span className="hidden sm:inline">{healthSummary}</span>
@@ -154,7 +162,11 @@ export function AppShell({ children }: AppShellProps) {
                   className="absolute right-0 mt-2 w-72 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-3 shadow-2xl z-40"
                 >
                   <div className="flex items-center justify-between mb-2">
-                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                    <div
+                      ref={dialogHeadingRef}
+                      tabIndex={-1}
+                      className="text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+                    >
                       {t('health.title')}
                     </div>
                     <button
@@ -184,6 +196,12 @@ export function AppShell({ children }: AppShellProps) {
                             : ex.status === 'degraded'
                               ? 'bg-[var(--accent-amber)]'
                               : 'bg-[var(--accent-rose)]';
+                        const statusLabel =
+                          ex.status === 'healthy'
+                            ? t('health.healthy')
+                            : ex.status === 'degraded'
+                              ? t('health.degraded')
+                              : t('health.down');
                         const sourceLabel =
                           ex.activeSource === 'ws_direct'
                             ? t('health.wsDirect')
@@ -199,7 +217,11 @@ export function AppShell({ children }: AppShellProps) {
                             className="flex items-center justify-between text-xs py-1 px-2 rounded-md bg-[var(--bg-elevated)]"
                           >
                             <span className="flex items-center gap-2 font-medium">
-                              <span className={`h-2 w-2 rounded-full ${statusColor}`} />
+                              <span
+                                className={`h-2 w-2 rounded-full ${statusColor}`}
+                                aria-hidden="true"
+                              />
+                              <span className="sr-only">{statusLabel}</span>
                               {EXCHANGE_LABELS[ex.exchange]}
                             </span>
                             <span className="text-[11px] text-[var(--text-muted)]">
@@ -225,7 +247,7 @@ export function AppShell({ children }: AppShellProps) {
                   onClick={() => void logout()}
                   aria-label={t('nav.logout')}
                   title={t('nav.logout')}
-                  className="h-8 inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-rose)] cursor-pointer"
+                  className="h-8 inline-flex items-center gap-1 rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent-rose)] cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{t('nav.logout')}</span>
@@ -236,7 +258,13 @@ export function AppShell({ children }: AppShellProps) {
         </div>
       </header>
 
-      <main className="max-w-[1440px] mx-auto px-4 sm:px-6 py-5">{children}</main>
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 focus:outline-none"
+      >
+        {children}
+      </main>
     </div>
   );
 }

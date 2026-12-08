@@ -1,4 +1,7 @@
 {
+  "common": {
+    "language": "Idioma"
+  },
   "brand": {
     "name": "Spot × Spot",
     "subtitle": "Arbitragem Cripto"
@@ -12,7 +15,8 @@
     "themeDark": "Tema Escuro",
     "themeLight": "Tema Claro",
     "languagePtBr": "BR Português",
-    "languageEn": "US English"
+    "languageEn": "US English",
+    "skipToContent": "Pular para o conteúdo principal"
   },
   "health": {
     "title": "Status das Exchanges",
@@ -58,6 +62,8 @@
     "lastUpdate": "Última {{time}}",
     "usdtBrl": "USDT/BRL",
     "refreshNow": "Atualizar agora",
+    "prefsError": "Não foi possível salvar suas preferências. As alterações podem não persistir.",
+    "dismiss": "Dispensar",
     "sse": {
       "disconnectedTitle": "Feed ao vivo desconectado",
       "disconnectedDesc": "Os preços exibidos podem estar congelados (última atualização às {{time}}).",
@@ -93,6 +99,8 @@
       "toggleSellColAria": "Alternar todas as rotas de venda em {{exchange}}"
     },
     "filters": {
+      "sectionLabel": "Filtros",
+      "searchLabel": "Buscar par",
       "searchPlaceholder": "Buscar par (BTC, SOL, PEPE...)",
       "clearSearch": "Limpar busca",
       "spreadMin": "Spread líq. mín.",
@@ -131,6 +139,9 @@
       "restoreHidden": "Restaurar",
       "openExchanges": "Abrir exchanges",
       "toggleFavorite": "Favoritar par",
+      "favoritePair": "Favoritar {{pair}}",
+      "hidePair": "Ocultar {{pair}}",
+      "agingStatus": "atualização moderada",
       "empty": "Nenhuma oportunidade encontrada para os filtros selecionados.",
       "resetEmptyCta": "Limpar filtros e restaurar rotas"
     }
