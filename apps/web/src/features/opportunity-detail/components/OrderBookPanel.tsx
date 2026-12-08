@@ -1,11 +1,16 @@
 import { useTranslation } from 'react-i18next';
 import type { OrderBookLevel } from '../../../shared/api/types.js';
+import { formatPrice } from '../../../shared/utils/formatters.js';
 
 interface OrderBookPanelProps {
   buyAsks: OrderBookLevel[];
   sellBids: OrderBookLevel[];
   buyExchangeLabel: string;
   sellExchangeLabel: string;
+}
+
+function formatQty(qty: number): string {
+  return qty >= 1000 ? qty.toLocaleString('en-US', { maximumFractionDigits: 2 }) : qty.toFixed(4);
 }
 
 export function OrderBookPanel({
@@ -63,9 +68,9 @@ export function OrderBookPanel({
                       style={{ width: `${widthPct}%` }}
                     />
                     <span className="relative text-[var(--accent-emerald)]">
-                      {price.toFixed(4)}
+                      {formatPrice(price)}
                     </span>
-                    <span className="relative text-right">{qty.toFixed(4)}</span>
+                    <span className="relative text-right">{formatQty(qty)}</span>
                     <span className="relative text-right text-[var(--text-secondary)]">
                       {total.toFixed(2)}
                     </span>
@@ -97,8 +102,8 @@ export function OrderBookPanel({
                       className="absolute inset-y-0 left-0 bg-rose-500/12 pointer-events-none"
                       style={{ width: `${widthPct}%` }}
                     />
-                    <span className="relative text-[var(--accent-rose)]">{price.toFixed(4)}</span>
-                    <span className="relative text-right">{qty.toFixed(4)}</span>
+                    <span className="relative text-[var(--accent-rose)]">{formatPrice(price)}</span>
+                    <span className="relative text-right">{formatQty(qty)}</span>
                     <span className="relative text-right text-[var(--text-secondary)]">
                       {total.toFixed(2)}
                     </span>

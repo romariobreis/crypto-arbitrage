@@ -14,7 +14,7 @@ interface AppShellProps {
   breadcrumbTail?: string;
 }
 
-export function AppShell({ children, breadcrumbTail }: AppShellProps) {
+export function AppShell({ children }: AppShellProps) {
   const { t, i18n } = useTranslation();
   const { user, logout, updatePreferences } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -102,24 +102,11 @@ export function AppShell({ children, breadcrumbTail }: AppShellProps) {
               to="/"
               className="flex items-center gap-2 font-bold text-sm tracking-tight text-[var(--text-primary)] shrink-0"
             >
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white text-xs font-extrabold">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-extrabold">
                 SX
               </span>
               <span className="hidden sm:inline">{t('brand.name')}</span>
             </Link>
-            <nav
-              aria-label="Breadcrumb"
-              className="hidden md:flex items-center gap-1.5 text-xs text-[var(--text-muted)] truncate"
-            >
-              <span>/</span>
-              <span>{t('nav.dashboard')}</span>
-              <span>/</span>
-              <span>{t('nav.arbitrage')}</span>
-              <span>/</span>
-              <span className="text-[var(--text-secondary)] font-medium">
-                {breadcrumbTail ?? t('nav.spotSpot')}
-              </span>
-            </nav>
           </div>
 
           <div className="flex items-center gap-2">
@@ -128,7 +115,7 @@ export function AppShell({ children, breadcrumbTail }: AppShellProps) {
               aria-label="Language"
               value={currentLocale}
               onChange={(e) => handleLocaleChange(e.target.value as SupportedLocale)}
-              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:border-indigo-500"
+              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:border-[var(--accent-indigo)]"
             >
               <option value="pt-BR">{t('nav.languagePtBr')}</option>
               <option value="en">{t('nav.languageEn')}</option>

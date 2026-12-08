@@ -287,7 +287,7 @@ export function DashboardPage() {
               onClick={() => void refetch()}
               aria-label={t('dashboard.refreshNow')}
               title={t('dashboard.refreshNow')}
-              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>

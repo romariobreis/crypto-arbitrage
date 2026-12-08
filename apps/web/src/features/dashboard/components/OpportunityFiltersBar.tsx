@@ -71,7 +71,7 @@ export function OpportunityFiltersBar({
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={t('dashboard.filters.searchPlaceholder')}
-          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] pl-9 pr-8 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-indigo)]"
+          className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] pl-9 pr-8 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-indigo)] focus:outline-none transition"
         />
         {search ? (
           <button
@@ -106,7 +106,7 @@ export function OpportunityFiltersBar({
             step={0.1}
             value={spreadMin}
             onChange={(e) => onSpreadMinChange(Math.max(0, Number(e.target.value) || 0))}
-            className="w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 pr-5 text-xs font-mono tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
+            className="w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 pr-5 text-xs font-mono tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-indigo)] focus:outline-none transition"
           />
           <span className="pointer-events-none absolute right-2 text-[10px] text-[var(--text-muted)]">
             %
@@ -122,7 +122,7 @@ export function OpportunityFiltersBar({
               className={`px-1.5 py-1 rounded text-[10px] font-mono tabular-nums border transition cursor-pointer ${
                 spreadMin === preset
                   ? 'border-[var(--accent-indigo)] bg-[var(--accent-indigo)]/15 text-[var(--accent-indigo)] font-semibold'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
               }`}
             >
               {preset}%
@@ -146,7 +146,7 @@ export function OpportunityFiltersBar({
           step={1000}
           value={volumeMin}
           onChange={(e) => onVolumeMinChange(Math.max(0, Number(e.target.value) || 0))}
-          className="w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 text-xs font-mono tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
+          className="w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 text-xs font-mono tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-indigo)] focus:outline-none transition"
         />
         <div className="flex items-center gap-1">
           {VOLUME_PRESETS.map((preset) => (
@@ -158,7 +158,7 @@ export function OpportunityFiltersBar({
               className={`px-1.5 py-1 rounded text-[10px] font-mono tabular-nums border transition cursor-pointer ${
                 volumeMin === preset
                   ? 'border-[var(--accent-indigo)] bg-[var(--accent-indigo)]/15 text-[var(--accent-indigo)] font-semibold'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
               }`}
             >
               {preset === 0 ? '$0' : formatCompactUsd(preset)}
@@ -176,7 +176,7 @@ export function OpportunityFiltersBar({
           className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
             networkMatch
               ? 'border-[var(--accent-indigo)] bg-[var(--accent-indigo)]/15 text-[var(--accent-indigo)]'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
           }`}
         >
           <GitMerge className="w-3.5 h-3.5" />
@@ -191,7 +191,7 @@ export function OpportunityFiltersBar({
           className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
             onlyFavorites
               ? 'border-[var(--accent-amber)] bg-[var(--accent-amber)]/15 text-[var(--accent-amber)]'
-              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
           }`}
         >
           <Star className="w-3.5 h-3.5" />

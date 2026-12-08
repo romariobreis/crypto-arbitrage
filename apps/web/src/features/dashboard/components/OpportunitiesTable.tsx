@@ -365,7 +365,7 @@ export function OpportunitiesTable({
                           to={`/opportunities/${encodeURIComponent(opp.id)}`}
                           aria-label={t('dashboard.table.viewDetail')}
                           title={t('dashboard.table.viewDetail')}
-                          className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition"
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </Link>
@@ -374,7 +374,7 @@ export function OpportunitiesTable({
                           onClick={() => onHideRow(opp.id)}
                           aria-label={t('dashboard.table.hideRow')}
                           title={t('dashboard.table.hideRow')}
-                          className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--accent-rose)] cursor-pointer"
+                          className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--accent-rose)]/50 hover:text-[var(--accent-rose)] transition cursor-pointer"
                         >
                           <EyeOff className="w-3.5 h-3.5" />
                         </button>

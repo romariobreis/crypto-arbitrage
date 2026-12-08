@@ -57,14 +57,10 @@ export function KpiSummaryRow({ kpis, bestPair }: KpiSummaryRowProps) {
   return (
     <section
       aria-label="KPI Summary"
-      className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3"
+      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 divide-y md:divide-y-0 md:divide-x divide-[var(--border-subtle)] overflow-hidden"
     >
       {cards.map((card) => (
-        <div
-          key={card.testId}
-          data-testid={card.testId}
-          className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5"
-        >
+        <div key={card.testId} data-testid={card.testId} className="px-4 py-3.5">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             {card.label}
           </div>

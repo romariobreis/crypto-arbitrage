@@ -105,16 +105,16 @@ export function RouteMatrix10x10({
           <p className="text-xs text-[var(--text-muted)] mt-2 mb-3">{t('dashboard.matrix.hint')}</p>
 
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
+            <table className="w-full min-w-[816px] table-fixed border-collapse text-xs">
               <thead>
                 <tr>
-                  <th className="p-2 text-left font-medium italic text-[var(--text-muted)] min-w-[110px]">
+                  <th className="w-[136px] p-2 text-left font-medium italic text-[var(--text-muted)]">
                     {t('dashboard.matrix.buySellHeader')}
                   </th>
                   {EXCHANGE_IDS.map((sellEx) => (
                     <th
                       key={sellEx}
-                      className="p-1.5 text-center font-medium text-[var(--text-secondary)] min-w-[54px]"
+                      className="p-1.5 text-center font-medium text-[var(--text-secondary)] min-w-[68px]"
                     >
                       <button
                         type="button"
@@ -147,7 +147,7 @@ export function RouteMatrix10x10({
                   <tr key={buyEx} className="border-t border-[var(--border-subtle)]/50">
                     <th
                       scope="row"
-                      className="py-1 px-1.5 text-right font-medium text-[var(--text-secondary)] whitespace-nowrap"
+                      className="w-[136px] py-1 px-1.5 text-left font-medium text-[var(--text-secondary)] whitespace-nowrap"
                     >
                       <button
                         type="button"
@@ -156,11 +156,10 @@ export function RouteMatrix10x10({
                           exchange: EXCHANGE_LABELS[buyEx],
                         })}
                         onClick={() => onToggleBuyRow?.(buyEx)}
-                        className="inline-flex items-center justify-end gap-2 rounded px-1.5 py-0.5 hover:bg-[var(--bg-elevated)] cursor-pointer"
+                        className="w-full inline-flex items-center justify-start gap-2 rounded px-1.5 py-0.5 hover:bg-[var(--bg-elevated)] cursor-pointer"
                       >
-                        <span>{EXCHANGE_LABELS[buyEx]}</span>
                         <span
-                          className="inline-flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold"
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[10px] font-bold"
                           style={{
                             backgroundColor: EXCHANGE_COLORS[buyEx],
                             color: EXCHANGE_TEXT_ON_COLOR[buyEx],
@@ -168,6 +167,7 @@ export function RouteMatrix10x10({
                         >
                           {EXCHANGE_SHORT[buyEx].slice(0, 2)}
                         </span>
+                        <span className="truncate">{EXCHANGE_LABELS[buyEx]}</span>
                       </button>
                     </th>
                     {EXCHANGE_IDS.map((sellEx: ExchangeId) => {
@@ -208,8 +208,8 @@ export function RouteMatrix10x10({
                             onClick={() => onToggleRoute(routeKey)}
                             className={`w-full h-7 rounded flex items-center justify-center gap-1 transition cursor-pointer ${
                               isEnabled
-                                ? 'bg-[var(--accent-indigo)]/10 hover:bg-[var(--accent-indigo)]/20 text-[var(--accent-indigo)]'
-                                : 'bg-transparent opacity-40 hover:opacity-75 text-[var(--text-muted)]'
+                                ? 'bg-[var(--bg-elevated)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] text-[var(--accent-indigo)]'
+                                : 'bg-transparent border border-transparent opacity-40 hover:opacity-75 hover:border-[var(--border-subtle)] text-[var(--text-muted)]'
                             }`}
                           >
                             <span className="text-[10px] font-bold leading-none">
@@ -233,11 +233,11 @@ export function RouteMatrix10x10({
 
           <div className="mt-3 flex flex-wrap items-center gap-4 text-[11px] text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[var(--accent-indigo)]/30 border border-[var(--accent-indigo)]/50" />
+              <span className="h-2.5 w-2.5 rounded-sm bg-[var(--bg-elevated)] border border-[var(--border-strong)]" />
               {t('dashboard.matrix.legendEnabled')}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[var(--bg-elevated)] border border-[var(--border-subtle)]" />
+              <span className="h-2.5 w-2.5 rounded-sm bg-transparent border border-[var(--border-subtle)] opacity-45" />
               {t('dashboard.matrix.legendDisabled')}
             </span>
             <span className="inline-flex items-center gap-1.5">

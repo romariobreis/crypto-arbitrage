@@ -52,13 +52,15 @@ export function LoginPage() {
         </button>
       </div>
 
-      <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 shadow-xl">
+      <div className="w-full max-w-md rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8">
         <div className="mb-6">
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-500/15 text-[var(--accent-indigo)] mb-3">
-            {t('nav.spotSpot')}
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--text-primary)] text-[var(--bg-canvas)] text-xs font-extrabold">
+              SX
+            </span>
+            <h1 className="text-2xl font-bold tracking-tight">{t('auth.loginTitle')}</h1>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">{t('auth.loginTitle')}</h1>
-          <p className="text-sm text-[var(--text-secondary)] mt-1">{t('auth.loginSubtitle')}</p>
+          <p className="text-sm text-[var(--text-secondary)] mt-1.5">{t('auth.loginSubtitle')}</p>
         </div>
 
         {error && (
@@ -86,7 +88,7 @@ export function LoginPage() {
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-indigo-500"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
             />
           </div>
 
@@ -105,7 +107,7 @@ export function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-indigo-500"
+              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
             />
           </div>
 
@@ -113,7 +115,7 @@ export function LoginPage() {
             type="submit"
             data-testid="login-submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white transition cursor-pointer"
+            className="w-full rounded-lg bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold transition cursor-pointer"
           >
             {submitting ? t('auth.signingIn') : t('auth.signIn')}
           </button>

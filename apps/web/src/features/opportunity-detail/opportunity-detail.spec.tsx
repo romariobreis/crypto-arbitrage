@@ -250,7 +250,7 @@ describe('OpportunityDetail components & page', () => {
     expect(screen.getByText(/PERNA VENDA · BIDS EM Gate\.io/i)).toBeInTheDocument();
   });
 
-  it('renders infeasible hero badge, execution warning, and muted CTA buttons when executable is false', async () => {
+  it('renders infeasible hero badge, execution warning, and preserves green/red CTA buttons when executable is false', async () => {
     const detail = makeDetail({
       executable: false,
       infeasibleReason: 'NO_COMMON_NETWORK',
@@ -321,8 +321,8 @@ describe('OpportunityDetail components & page', () => {
       expect(screen.getByTestId('infeasible-badge')).toHaveTextContent('INVIÁVEL');
     });
     expect(screen.getByTestId('execution-warning')).toBeInTheDocument();
-    expect(screen.getByTestId('open-buy-exchange')).toHaveClass('bg-[var(--bg-elevated)]');
-    expect(screen.getByTestId('open-sell-exchange')).toHaveClass('bg-[var(--bg-elevated)]');
+    expect(screen.getByTestId('open-buy-exchange')).toHaveClass('bg-emerald-600');
+    expect(screen.getByTestId('open-sell-exchange')).toHaveClass('bg-rose-600');
   });
 
   it('renders OpportunityDetailPage with estimated fees banner from API', async () => {

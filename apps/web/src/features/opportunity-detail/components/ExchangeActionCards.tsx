@@ -32,9 +32,6 @@ export function ExchangeActionCards({ detail }: ExchangeActionCardsProps) {
   const withdrawFeeUsd = recBuyNet ? recBuyNet.withdrawFee * detail.buyAsk : 5.0;
   const isViable = detail.executable && detail.netProfitUsd > 0;
 
-  const secondaryCtaClass =
-    'mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-card)] font-bold text-xs py-2.5 transition';
-
   return (
     <section className="space-y-3">
       {!isViable && (
@@ -105,11 +102,7 @@ export function ExchangeActionCards({ detail }: ExchangeActionCardsProps) {
             target="_blank"
             rel="noopener noreferrer"
             data-testid="open-buy-exchange"
-            className={
-              isViable
-                ? 'mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs py-2.5 transition'
-                : secondaryCtaClass
-            }
+            className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs py-2.5 transition"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             {t('detail.exchanges.openExchange', { exchange: buyLabel })}
@@ -172,11 +165,7 @@ export function ExchangeActionCards({ detail }: ExchangeActionCardsProps) {
             target="_blank"
             rel="noopener noreferrer"
             data-testid="open-sell-exchange"
-            className={
-              isViable
-                ? 'mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs py-2.5 transition'
-                : secondaryCtaClass
-            }
+            className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs py-2.5 transition"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             {t('detail.exchanges.openExchange', { exchange: sellLabel })}

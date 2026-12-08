@@ -91,23 +91,21 @@ export function OpportunityDetailPage() {
           </Link>
         </div>
 
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+        <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="h-12 w-12 rounded-xl bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center font-bold text-sm text-[var(--accent-indigo)]">
+              <div
+                className={`min-w-12 h-11 px-3 rounded-lg shrink-0 whitespace-nowrap flex items-center justify-center font-mono font-bold border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] ${
+                  (base?.length ?? 0) > 5 ? 'text-xs' : 'text-sm'
+                }`}
+              >
                 {base}
               </div>
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent-indigo)]">
-                  {t('detail.opportunityLabel')}
-                </div>
                 <h1 className="text-2xl font-extrabold tracking-tight flex flex-wrap items-center gap-2">
                   <span>
                     {base}
                     <span className="text-[var(--text-muted)] font-normal">/{quote}</span>
-                  </span>
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-500/15 text-[var(--accent-indigo)]">
-                    {t('nav.spotSpot')}
                   </span>
                   {!detail.executable && (
                     <span
@@ -175,7 +173,7 @@ export function OpportunityDetailPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           <div className="xl:col-span-7 space-y-4">
             <CompatibleNetworksCard
               coin={base ?? ''}
@@ -195,11 +193,13 @@ export function OpportunityDetailPage() {
             />
           </div>
 
-          <div className="xl:col-span-5 space-y-4 xl:sticky xl:top-20">
+          <div className="xl:col-span-5">
             <NetProfitCalculator detail={detail} />
-
-            <ExchangeActionCards detail={detail} />
           </div>
+        </div>
+
+        <div className="w-full">
+          <ExchangeActionCards detail={detail} />
         </div>
       </div>
     </AppShell>

@@ -118,7 +118,7 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
             data-testid="calculator-mode-badge"
             className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
               isSimulating
-                ? 'border-indigo-500/30 bg-indigo-500/10 text-[var(--accent-indigo)]'
+                ? 'border-[var(--accent-indigo)] bg-[var(--bg-elevated)] text-[var(--accent-indigo)]'
                 : mode === 'server'
                   ? 'border-emerald-500/30 bg-emerald-500/10 text-[var(--accent-emerald)]'
                   : 'border-amber-500/30 bg-amber-500/10 text-[var(--accent-amber)]'
@@ -181,7 +181,7 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
                 onClick={() => setRawInput(String(preset))}
                 className={`py-1.5 rounded-lg border text-xs font-mono tabular-nums font-medium transition cursor-pointer ${
                   investmentUsd === preset && rawInput.trim() !== ''
-                    ? 'border-[var(--accent-indigo)] bg-indigo-500/20 text-[var(--accent-indigo)]'
+                    ? 'border-[var(--accent-indigo)] bg-[var(--bg-elevated)] text-[var(--accent-indigo)]'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
@@ -225,8 +225,8 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-2">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs border-t border-[var(--border-subtle)] pt-3">
+        <div className="space-y-2">
           <div className="font-bold uppercase text-[11px] text-[var(--text-muted)]">
             {t('detail.calculator.buySide')}
           </div>
@@ -248,7 +248,7 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
           </div>
         </div>
 
-        <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-2">
+        <div className="space-y-2">
           <div className="font-bold uppercase text-[11px] text-[var(--text-muted)]">
             {t('detail.calculator.sellSide')}
           </div>
@@ -273,7 +273,7 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
         </div>
       </div>
 
-      <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3 space-y-1.5 text-xs">
+      <div className="border-t border-[var(--border-subtle)] pt-3 space-y-1.5 text-xs">
         <div className="flex justify-between">
           <span className="text-[var(--text-secondary)]">{t('detail.calculator.grossProfit')}</span>
           <span className="font-mono font-semibold tabular-nums">
