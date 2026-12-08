@@ -3,7 +3,7 @@ import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
 import type { OpportunityEvent } from '@arb/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { fireEvent, act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setAccessToken } from '../../shared/api/client.js';
@@ -167,12 +167,21 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(screen.getByTestId('opportunity-row-BTC-USDT')).toBeInTheDocument();
     expect(screen.getByText('5.2% @ $1k')).toBeInTheDocument();
 
-    // Numeric filter inputs & preset chips
-    await user.click(screen.getByTestId('filter-spread-preset-2'));
-    expect(screen.getByTestId('filter-spread-min')).toHaveValue(2);
+    // Range sliders (max 5.0% and $1.00M)
+    const spreadSlider = screen.getByTestId('filter-spread-min');
+    expect(spreadSlider).toHaveAttribute('max', '5');
+    fireEvent.change(spreadSlider, { target: { value: '2' } });
+    expect(screen.getByText('2.0%')).toBeInTheDocument();
 
-    await user.click(screen.getByTestId('filter-volume-preset-5000'));
-    expect(screen.getByTestId('filter-volume-min')).toHaveValue(5000);
+    const volumeSlider = screen.getByTestId('filter-volume-min');
+    expect(volumeSlider).toHaveAttribute('max', '1000000');
+    fireEvent.change(volumeSlider, { target: { value: '1000000' } });
+    expect(screen.getByText('$1.00M')).toBeInTheDocument();
+    fireEvent.change(volumeSlider, { target: { value: '10000' } });
+    expect(screen.getByText('$10.0K')).toBeInTheDocument();
+
+    // View detail button removed; row itself is clickable
+    expect(screen.queryByLabelText('Ver detalhe')).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('filter-network-match'));
     expect(screen.queryByTestId('opportunity-row-BTC-USDT')).not.toBeInTheDocument();
@@ -187,8 +196,8 @@ describe('Dashboard components & SSE stream hook', () => {
 
     // Reset all filters button
     await user.click(screen.getByTestId('filter-reset-all'));
-    expect(screen.getByTestId('filter-spread-min')).toHaveValue(0);
-    expect(screen.getByTestId('filter-volume-min')).toHaveValue(0);
+    expect(spreadSlider).toHaveValue('0');
+    expect(volumeSlider).toHaveValue('0');
     expect(screen.getByTestId('opportunity-row-BTC-USDT')).toBeInTheDocument();
   });
 

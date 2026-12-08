@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { OpportunityEvent } from '@arb/contracts';
-import { Eye, EyeOff, RotateCcw, Star } from 'lucide-react';
+import { EyeOff, RotateCcw, Star } from 'lucide-react';
 import {
   EXCHANGE_COLORS,
   EXCHANGE_LABELS,
@@ -53,6 +53,7 @@ export function OpportunitiesTable({
   onResetEmpty,
 }: OpportunitiesTableProps) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const favoriteSet = new Set(favoritePairs.map((p) => p.toUpperCase()));
 
@@ -192,14 +193,18 @@ export function OpportunitiesTable({
                   <tr
                     key={opp.id}
                     data-testid={`opportunity-row-${opp.pair}`}
-                    className="border-b border-[var(--border-subtle)]/60 hover:bg-[var(--bg-elevated)]/50 transition"
+                    onClick={() => navigate(`/opportunities/${encodeURIComponent(opp.id)}`)}
+                    className="border-b border-[var(--border-subtle)]/60 hover:bg-[var(--bg-elevated)]/50 transition cursor-pointer"
                   >
                     <td className="py-3 pl-4 pr-2">
                       <button
                         type="button"
                         aria-label={t('dashboard.table.toggleFavorite')}
                         aria-pressed={isFav}
-                        onClick={() => onToggleFavorite(opp.pair)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleFavorite(opp.pair);
+                        }}
                         className={`cursor-pointer ${isFav ? 'text-[var(--accent-amber)]' : 'text-[var(--text-muted)] hover:text-[var(--accent-amber)]'}`}
                       >
                         <Star className="w-4 h-4" fill={isFav ? 'currentColor' : 'none'} />
@@ -360,25 +365,18 @@ export function OpportunitiesTable({
                     </td>
 
                     <td className="py-3 pl-3 pr-4 whitespace-nowrap text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <Link
-                          to={`/opportunities/${encodeURIComponent(opp.id)}`}
-                          aria-label={t('dashboard.table.viewDetail')}
-                          title={t('dashboard.table.viewDetail')}
-                          className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </Link>
-                        <button
-                          type="button"
-                          onClick={() => onHideRow(opp.id)}
-                          aria-label={t('dashboard.table.hideRow')}
-                          title={t('dashboard.table.hideRow')}
-                          className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--accent-rose)]/50 hover:text-[var(--accent-rose)] transition cursor-pointer"
-                        >
-                          <EyeOff className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onHideRow(opp.id);
+                        }}
+                        aria-label={t('dashboard.table.hideRow')}
+                        title={t('dashboard.table.hideRow')}
+                        className="p-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--accent-rose)]/50 hover:text-[var(--accent-rose)] transition cursor-pointer"
+                      >
+                        <EyeOff className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 );

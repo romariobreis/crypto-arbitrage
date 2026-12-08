@@ -3,9 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { GitMerge, RotateCcw, Search, Star, X } from 'lucide-react';
 import { formatCompactUsd } from '../../../shared/utils/formatters.js';
 
-const SPREAD_PRESETS = [0, 0.5, 1, 2] as const;
-const VOLUME_PRESETS = [0, 5000, 25000, 100000] as const;
-
 interface OpportunityFiltersBarProps {
   search: string;
   onSearchChange: (val: string) => void;
@@ -60,7 +57,7 @@ export function OpportunityFiltersBar({
   return (
     <section
       aria-label="Filters"
-      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 flex flex-wrap items-center gap-3"
+      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 flex flex-wrap items-center gap-4"
     >
       <div className="relative flex-1 min-w-[200px]">
         <Search className="w-4 h-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -90,81 +87,50 @@ export function OpportunityFiltersBar({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      <div className="flex items-center gap-2.5 text-xs">
         <label
-          htmlFor="spread-min-input"
+          htmlFor="spread-min-slider"
           className="text-[var(--text-secondary)] whitespace-nowrap"
         >
           {t('dashboard.filters.spreadMin')}
         </label>
-        <div className="relative flex items-center">
-          <input
-            id="spread-min-input"
-            data-testid="filter-spread-min"
-            type="number"
-            min={0}
-            step={0.1}
-            value={spreadMin}
-            onChange={(e) => onSpreadMinChange(Math.max(0, Number(e.target.value) || 0))}
-            className="w-16 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 pr-5 text-xs font-mono tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-indigo)] focus:outline-none transition"
-          />
-          <span className="pointer-events-none absolute right-2 text-[10px] text-[var(--text-muted)]">
-            %
-          </span>
-        </div>
-        <div className="flex items-center gap-1">
-          {SPREAD_PRESETS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              data-testid={`filter-spread-preset-${preset}`}
-              onClick={() => onSpreadMinChange(preset)}
-              className={`px-1.5 py-1 rounded text-[10px] font-mono tabular-nums border transition cursor-pointer ${
-                spreadMin === preset
-                  ? 'border-[var(--accent-indigo)] bg-[var(--accent-indigo)]/15 text-[var(--accent-indigo)] font-semibold'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {preset}%
-            </button>
-          ))}
-        </div>
+        <input
+          id="spread-min-slider"
+          data-testid="filter-spread-min"
+          type="range"
+          min={0}
+          max={5}
+          step={0.1}
+          value={Math.min(5, spreadMin)}
+          onChange={(e) => onSpreadMinChange(Number(e.target.value))}
+          className="w-32 sm:w-36 accent-[var(--accent-indigo)] cursor-pointer"
+        />
+        <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)] w-11 text-right">
+          {spreadMin.toFixed(1)}%
+        </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      <div className="flex items-center gap-2.5 text-xs">
         <label
-          htmlFor="volume-min-input"
+          htmlFor="volume-min-slider"
           className="text-[var(--text-secondary)] whitespace-nowrap"
         >
           {t('dashboard.filters.volumeMin')}
         </label>
         <input
-          id="volume-min-input"
+          id="volume-min-slider"
           data-testid="filter-volume-min"
-          type="number"
+          type="range"
           min={0}
-          step={1000}
-          value={volumeMin}
-          onChange={(e) => onVolumeMinChange(Math.max(0, Number(e.target.value) || 0))}
-          className="w-24 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1.5 text-xs font-mono tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-indigo)] focus:outline-none transition"
+          max={1_000_000}
+          step={10_000}
+          value={Math.min(1_000_000, volumeMin)}
+          onChange={(e) => onVolumeMinChange(Number(e.target.value))}
+          className="w-32 sm:w-36 accent-[var(--accent-indigo)] cursor-pointer"
         />
-        <div className="flex items-center gap-1">
-          {VOLUME_PRESETS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              data-testid={`filter-volume-preset-${preset}`}
-              onClick={() => onVolumeMinChange(preset)}
-              className={`px-1.5 py-1 rounded text-[10px] font-mono tabular-nums border transition cursor-pointer ${
-                volumeMin === preset
-                  ? 'border-[var(--accent-indigo)] bg-[var(--accent-indigo)]/15 text-[var(--accent-indigo)] font-semibold'
-                  : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {preset === 0 ? '$0' : formatCompactUsd(preset)}
-            </button>
-          ))}
-        </div>
+        <span className="font-mono font-semibold tabular-nums text-[var(--text-primary)] w-16 text-right">
+          {volumeMin === 0 ? '$0' : formatCompactUsd(volumeMin)}
+        </span>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
