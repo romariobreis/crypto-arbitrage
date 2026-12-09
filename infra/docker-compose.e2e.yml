@@ -19,6 +19,18 @@ services:
       timeout: 5s
       retries: 10
 
+  migrate:
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+    environment:
+      DATABASE_URL: postgresql://arb:arb@postgres:5432/crypto_arbitrage?schema=public
+    command: ['pnpm', '--filter', '@arb/database', 'prisma:migrate:deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
   api:
     build:
       context: ..
@@ -39,6 +51,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/v1/health']
       interval: 5s
@@ -68,7 +82,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       DATABASE_URL: postgresql://arb:arb@postgres:5432/crypto_arbitrage?schema=public
-      DEPTH_ENABLED: 'false'
+      DEPTH_ENABLED: 'true'
       ENABLE_SNAPSHOT_PERSISTENCE: 'false'
       REFERENCE_NOTIONAL_USD: '1000'
       DEFAULT_TAKER_RATE: '0.001'
@@ -87,14 +101,14 @@ services:
       args:
         VITE_API_BASE_URL: ''
     ports:
-      - '8080:80'
+      - '127.0.0.1:8080:8080'
     volumes:
       - ./caddy/Caddyfile.e2e:/etc/caddy/Caddyfile:ro
     depends_on:
       api:
         condition: service_healthy
     healthcheck:
-      test: ['CMD', 'wget', '-q', '--spider', 'http://localhost:80/']
+      test: ['CMD-SHELL', 'wget -q --spider http://127.0.0.1:8080/ || exit 1']
       interval: 5s
       timeout: 5s
       retries: 10

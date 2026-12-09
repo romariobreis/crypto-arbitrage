@@ -1,40 +1,44 @@
 FROM node:22-alpine AS base
+ENV COREPACK_HOME=/usr/local/share/corepack
 RUN apk add --no-cache openssl libc6-compat curl \
   && corepack enable \
-  && corepack prepare pnpm@9.15.4 --activate
+  && corepack prepare pnpm@9.15.4 --activate \
+  && chmod -R a+rX "$COREPACK_HOME"
 WORKDIR /app
 
 FROM base AS builder
-COPY . .
-RUN pnpm install --frozen-lockfile \
-  && pnpm --filter @arb/database prisma:generate \
-  && pnpm --filter @arb/domain build \
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY packages/domain/package.json ./packages/domain/
+COPY packages/config/package.json ./packages/config/
+COPY packages/contracts/package.json ./packages/contracts/
+COPY packages/database/package.json ./packages/database/
+COPY apps/api/package.json ./apps/api/
+COPY apps/ingestion/package.json ./apps/ingestion/
+COPY apps/metadata/package.json ./apps/metadata/
+COPY apps/arbitrage-engine/package.json ./apps/arbitrage-engine/
+COPY apps/web/package.json ./apps/web/
+COPY e2e/package.json ./e2e/
+RUN pnpm install --frozen-lockfile
+
+COPY packages ./packages
+COPY apps ./apps
+RUN pnpm --filter @arb/domain build \
   && pnpm --filter @arb/config build \
   && pnpm --filter @arb/contracts build \
   && pnpm --filter @arb/database build \
   && pnpm --filter @arb/api build \
-  && mkdir -p packages/domain/node_modules packages/config/node_modules packages/contracts/node_modules packages/database/node_modules apps/api/node_modules
+  && pnpm --filter @arb/api --prod deploy /deployed-api \
+  && pnpm --filter @arb/database --prod deploy /deployed-db \
+  && cp -r packages/database/prisma /deployed-db/prisma \
+  && PRISMA_GEN_DIR=$(find /app/node_modules/.pnpm -maxdepth 4 -type d -name ".prisma" | head -n1) \
+  && for target in $(find /deployed-api/node_modules/.pnpm /deployed-db/node_modules/.pnpm -maxdepth 2 -type d -name "@prisma+client@*"); do rm -rf "$target/node_modules/.prisma" && cp -r "$PRISMA_GEN_DIR" "$target/node_modules/.prisma"; done
 
 FROM base AS runtime
 ENV NODE_ENV=production
-COPY --from=builder --chown=node:node /app/package.json /app/pnpm-workspace.yaml ./
-COPY --from=builder --chown=node:node /app/node_modules ./node_modules
-COPY --from=builder --chown=node:node /app/packages/domain/package.json ./packages/domain/
-COPY --from=builder --chown=node:node /app/packages/domain/dist ./packages/domain/dist
-COPY --from=builder --chown=node:node /app/packages/domain/node_modules ./packages/domain/node_modules
-COPY --from=builder --chown=node:node /app/packages/config/package.json ./packages/config/
-COPY --from=builder --chown=node:node /app/packages/config/dist ./packages/config/dist
-COPY --from=builder --chown=node:node /app/packages/config/node_modules ./packages/config/node_modules
-COPY --from=builder --chown=node:node /app/packages/contracts/package.json ./packages/contracts/
-COPY --from=builder --chown=node:node /app/packages/contracts/dist ./packages/contracts/dist
-COPY --from=builder --chown=node:node /app/packages/contracts/node_modules ./packages/contracts/node_modules
-COPY --from=builder --chown=node:node /app/packages/database/package.json ./packages/database/
-COPY --from=builder --chown=node:node /app/packages/database/dist ./packages/database/dist
-COPY --from=builder --chown=node:node /app/packages/database/prisma ./packages/database/prisma
-COPY --from=builder --chown=node:node /app/packages/database/node_modules ./packages/database/node_modules
-COPY --from=builder --chown=node:node /app/apps/api/package.json ./apps/api/
-COPY --from=builder --chown=node:node /app/apps/api/dist ./apps/api/dist
-COPY --from=builder --chown=node:node /app/apps/api/node_modules ./apps/api/node_modules
+RUN printf '{"name":"crypto-arbitrage","private":true,"packageManager":"pnpm@9.15.4"}\n' > /app/package.json \
+  && printf "packages:\n  - 'apps/api'\n  - 'packages/database'\n" > /app/pnpm-workspace.yaml
+COPY --from=builder --chown=root:root /deployed-api /app/apps/api
+COPY --from=builder --chown=root:root /deployed-db /app/packages/database
 
 USER node
 EXPOSE 3000

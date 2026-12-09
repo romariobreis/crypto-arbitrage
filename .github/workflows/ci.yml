@@ -75,4 +75,4 @@ jobs:
         run: pnpm format:check
 
       - name: Test with coverage
-        run: pnpm -r --if-present run test -- --coverage
+        run: pnpm --filter '!@arb/e2e' -r --if-present run test -- --coverage

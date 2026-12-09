@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
 
 export interface RegisteredUser {
@@ -7,10 +8,10 @@ export interface RegisteredUser {
 }
 
 export async function registerAndLogin(page: Page): Promise<RegisteredUser> {
-  const unique = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const id = randomUUID();
   const user: RegisteredUser = {
-    name: `E2E User ${unique}`,
-    email: `e2e-${unique}@example.com`,
+    name: `E2E User ${id.slice(0, 8)}`,
+    email: `e2e-${id}@test.local`,
     password: 'StrongPassword123!',
   };
 

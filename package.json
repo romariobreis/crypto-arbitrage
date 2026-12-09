@@ -8,7 +8,8 @@
     "dev:mock": "node scripts/dev-up.mjs --mock",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
-    "test": "turbo run test",
+    "test": "turbo run test --filter=!@arb/e2e",
+    "test:e2e": "pnpm --filter @arb/e2e test",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

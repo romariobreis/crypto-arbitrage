@@ -6,3 +6,5 @@ node_modules
 docs
 spec
 tasks
+playwright-report
+test-results

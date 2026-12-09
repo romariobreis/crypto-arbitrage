@@ -197,7 +197,8 @@ export class RedisArbitrageAdapter
     this.subscriberReadyPromise = (async () => {
       const sub = this.redisService.client.duplicate({
         lazyConnect: true,
-        maxRetriesPerRequest: 2,
+        maxRetriesPerRequest: null,
+        enableReadyCheck: false,
       });
       sub.on('error', (err) => {
         console.error('[RedisArbitrageSubscriber] error:', err.message);

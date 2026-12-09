@@ -2,7 +2,10 @@ node_modules
 dist
 .turbo
 .env
-.env.local
+.env.*
+!.env.example
+*.pem
+*.key
 coverage
 playwright-report
 test-results

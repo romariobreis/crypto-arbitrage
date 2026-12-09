@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { Redis } from 'ioredis';
 import { loadEnv } from '@arb/config';
+import { REDIS_KEYS } from '@arb/contracts';
 import { EXCHANGE_IDS, type Logger } from '@arb/domain';
 import {
   type ExchangeAdapterBundle,
@@ -8,7 +10,11 @@ import {
 import { createWsConnector } from './infra/ws/index.js';
 import { CcxtRestFallbackAdapter } from './infra/failover/ccxt-rest-fallback.adapter.js';
 import { DirectRestFallbackAdapter } from './infra/failover/direct-rest-fallback.adapter.js';
-import { DeterministicFeedAdapter } from './infra/mock/deterministic-feed.adapter.js';
+import {
+  computeMockBidAsk,
+  DEFAULT_MOCK_PAIRS,
+  DeterministicFeedAdapter,
+} from './infra/mock/deterministic-feed.adapter.js';
 import { RedisTickPublisherAdapter } from './infra/redis/redis-tick-publisher.adapter.js';
 
 const IngestionEnvSchema = z.object({
@@ -23,10 +29,113 @@ const consoleLogger: Logger = {
   error: (msg, meta) => console.error(JSON.stringify({ level: 'error', msg, ...meta })),
 };
 
+const MOCK_SEED_REFRESH_MS = 60_000;
+const MOCK_BOOK_TTL_SECONDS = 300;
+const MOCK_LEVEL_COUNT = 10;
+const MOCK_LEVEL_NOTIONAL_USD = 4_000;
+
+async function seedMockRedisState(redis: Redis): Promise<void> {
+  const nowMs = Date.now();
+  const pipeline = redis.pipeline();
+
+  pipeline.set(
+    REDIS_KEYS.FX_USDT_BRL,
+    JSON.stringify({ rate: 5.75, source: 'mock', updatedAtMs: nowMs }),
+    'EX',
+    MOCK_BOOK_TTL_SECONDS,
+  );
+
+  EXCHANGE_IDS.forEach((exchange, exchangeIndex) => {
+    for (const seed of DEFAULT_MOCK_PAIRS) {
+      const coin = seed.pair.split('-')[0]!;
+      const withdrawEnabled = !(exchange === 'binance' && coin === 'XRP');
+      const withdrawFee = Number((1.0 / seed.basePrice).toFixed(6));
+
+      pipeline.hset(
+        REDIS_KEYS.METADATA_HASH(exchange),
+        coin,
+        JSON.stringify({
+          exchange,
+          coin,
+          takerFeeRate: 0.001,
+          estimated: false,
+          updatedAtMs: nowMs,
+          networks: [
+            {
+              network: 'ERC20',
+              rawNetwork: 'ETH',
+              depositEnabled: true,
+              withdrawEnabled,
+              withdrawFee,
+              minWithdraw: 0.01,
+              confirmations: 12,
+            },
+            {
+              network: 'ARBITRUM',
+              rawNetwork: 'ARB',
+              depositEnabled: true,
+              withdrawEnabled,
+              withdrawFee: Number((withdrawFee * 0.2).toFixed(6)),
+              minWithdraw: 0.01,
+              confirmations: 12,
+            },
+          ],
+        }),
+      );
+
+      const { bid, ask } = computeMockBidAsk(seed.basePrice, exchangeIndex, seed.pair, 0);
+      const asks: Array<[number, number]> = [];
+      const bids: Array<[number, number]> = [];
+      for (let i = 0; i < MOCK_LEVEL_COUNT; i += 1) {
+        const askPrice = Number((ask * (1 + i * 0.0002)).toFixed(6));
+        const bidPrice = Number((bid * (1 - i * 0.0002)).toFixed(6));
+        asks.push([askPrice, Number((MOCK_LEVEL_NOTIONAL_USD / askPrice).toFixed(6))]);
+        bids.push([bidPrice, Number((MOCK_LEVEL_NOTIONAL_USD / bidPrice).toFixed(6))]);
+      }
+
+      pipeline.set(
+        REDIS_KEYS.ORDERBOOK(exchange, seed.pair),
+        JSON.stringify({
+          exchange,
+          pair: seed.pair,
+          asks,
+          bids,
+          rawAsksCount: MOCK_LEVEL_COUNT,
+          rawBidsCount: MOCK_LEVEL_COUNT,
+          fetchedAtMs: nowMs,
+        }),
+        'EX',
+        MOCK_BOOK_TTL_SECONDS,
+      );
+    }
+  });
+
+  await pipeline.exec();
+}
+
 async function bootstrap(): Promise<void> {
   const env = loadEnv(IngestionEnvSchema);
   const publisher = new RedisTickPublisherAdapter(env.REDIS_URL);
   const isMock = env.INGESTION_MODE === 'mock';
+
+  let mockSeedRedis: Redis | undefined;
+  let mockSeedTimer: ReturnType<typeof setInterval> | undefined;
+
+  if (isMock) {
+    mockSeedRedis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 3 });
+    mockSeedRedis.on('error', (err) => {
+      consoleLogger.warn('Mock seed Redis error', { error: err.message });
+    });
+    await seedMockRedisState(mockSeedRedis);
+    mockSeedTimer = setInterval(() => {
+      void seedMockRedisState(mockSeedRedis!).catch((err) => {
+        consoleLogger.warn('Failed to refresh mock Redis seed', {
+          error: (err as Error).message,
+        });
+      });
+    }, MOCK_SEED_REFRESH_MS);
+    mockSeedTimer.unref?.();
+  }
 
   const bundles: ExchangeAdapterBundle[] = EXCHANGE_IDS.map((exchange) => {
     if (isMock) {
@@ -55,7 +164,17 @@ async function bootstrap(): Promise<void> {
 
   const shutdown = async (signal: string): Promise<void> => {
     consoleLogger.info('Shutting down ingestion service', { signal });
+    if (mockSeedTimer) {
+      clearInterval(mockSeedTimer);
+    }
     await orchestrator.stop();
+    if (mockSeedRedis) {
+      if (mockSeedRedis.status === 'ready') {
+        await mockSeedRedis.quit();
+      } else {
+        mockSeedRedis.disconnect();
+      }
+    }
     process.exit(0);
   };
 

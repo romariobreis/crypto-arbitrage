@@ -113,8 +113,16 @@ async function bootstrap(): Promise<void> {
     if (snapshotTimer) clearInterval(snapshotTimer);
     evaluator.stop();
     await tickSubscriber.stop();
-    await subscriber.quit();
-    await redis.quit();
+    if (subscriber.status === 'ready') {
+      await subscriber.quit();
+    } else {
+      subscriber.disconnect();
+    }
+    if (redis.status === 'ready') {
+      await redis.quit();
+    } else {
+      redis.disconnect();
+    }
     if (prisma) await prisma.$disconnect();
     process.exit(0);
   };

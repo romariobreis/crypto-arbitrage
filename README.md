@@ -32,33 +32,34 @@ Real-time spot crypto arbitrage monitor across major exchanges, built as a pnpm 
 
 ## E2E Testing (Docker Compose)
 
-Run the full containerized stack with deterministic mock ingestion (`INGESTION_MODE=mock`, `DEPTH_ENABLED=false`) exposed on `http://localhost:8080`:
+Run the full containerized stack with deterministic mock ingestion (`INGESTION_MODE=mock`) exposed on `http://localhost:8080`:
 
 ```bash
-docker compose -f infra/docker-compose.e2e.yml up -d --build
-docker compose -f infra/docker-compose.e2e.yml run --rm api pnpm --filter @arb/database prisma:migrate:deploy
+docker compose -f infra/docker-compose.e2e.yml up -d --build --wait
 pnpm --filter @arb/e2e test
 docker compose -f infra/docker-compose.e2e.yml down -v
 ```
 
 ## Production Deployment
 
-1. Configure `.env` on the target host with strong `JWT_SECRET`, `JWT_REFRESH_SECRET`, `POSTGRES_PASSWORD`, `APP_DOMAIN`, `FRONTEND_URL`, and `CORS_ORIGINS`.
+1. Configure `.env` on the target host with strong `JWT_SECRET`, `JWT_REFRESH_SECRET`, a URL-safe `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `APP_DOMAIN`, `FRONTEND_URL`, `CORS_ORIGINS`, and `GOOGLE_CALLBACK_URL` (e.g. `https://<APP_DOMAIN>/v1/auth/google/callback`).
 2. Build, migrate, and start the production stack:
    ```bash
-   docker compose -f infra/docker-compose.prod.yml build
-   docker compose -f infra/docker-compose.prod.yml run --rm api pnpm --filter @arb/database prisma:migrate:deploy
-   docker compose -f infra/docker-compose.prod.yml up -d --remove-orphans
+   docker compose --env-file .env -f infra/docker-compose.prod.yml build
+   docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm api pnpm --filter @arb/database prisma:migrate:deploy
+   docker compose --env-file .env -f infra/docker-compose.prod.yml up -d --remove-orphans
    ```
    Caddy automatically provisions TLS certificates for `APP_DOMAIN` and proxies `/v1/*` and `/v1/arbitrage/stream` to `api:3000`.
 
 ## CI/CD & GitHub Secrets
 
-Pushes to `main` trigger [`.github/workflows/main-e2e-deploy.yml`](.github/workflows/main-e2e-deploy.yml), which runs the E2E suite against `infra/docker-compose.e2e.yml` and then deploys to the VPS via SSH when configured.
+Pushes to `main` trigger [`.github/workflows/main-e2e-deploy.yml`](.github/workflows/main-e2e-deploy.yml), which runs the E2E suite against `infra/docker-compose.e2e.yml` and then deploys to the VPS via SSH when `vars.VPS_DEPLOY_ENABLED` is set to `'true'`.
 
-Required GitHub Repository Secrets for VPS deployment:
+Required GitHub Repository Variable & Secrets for VPS deployment:
 
+- `vars.VPS_DEPLOY_ENABLED`: Set to `'true'` to enable automatic deployment on `main`
 - `VPS_HOST`: VPS hostname or IP address
 - `VPS_USER`: SSH username
 - `VPS_SSH_KEY`: Private SSH key with access to `VPS_USER@VPS_HOST`
 - `VPS_APP_DIR`: Absolute path to the cloned repository on the VPS
+- `VPS_SSH_FINGERPRINT`: Expected SSH host key fingerprint for `VPS_HOST`

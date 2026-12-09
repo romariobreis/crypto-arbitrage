@@ -44,6 +44,7 @@ import { type AuthenticatedUser, CurrentUser, JwtAuthGuard } from './jwt-auth.gu
 const REFRESH_COOKIE_NAME = 'refreshToken';
 const OAUTH_STATE_COOKIE_NAME = 'oauth_state';
 const REFRESH_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+const AUTH_RATE_LIMIT = process.env['NODE_ENV'] === 'test' ? 200 : 10;
 
 export interface AuthResponseBody {
   user: PublicUser;
@@ -70,7 +71,7 @@ export class AuthController {
   ) {}
 
   @Post('register')
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: { limit: AUTH_RATE_LIMIT, ttl: 60_000 } })
   @UsePipes(new ZodValidationPipe(RegisterSchema))
   async register(
     @Body() dto: RegisterDto,
@@ -93,7 +94,7 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: { limit: AUTH_RATE_LIMIT, ttl: 60_000 } })
   @UsePipes(new ZodValidationPipe(LoginSchema))
   async login(
     @Body() dto: LoginDto,

@@ -1,18 +1,14 @@
 import { expect, test } from '@playwright/test';
 import { registerAndLogin } from '../fixtures/auth.fixture.js';
 
-const SHORT_TO_EXCHANGE_ID: Record<string, string> = {
-  BNB: 'binance',
-  OKX: 'okx',
-  BYB: 'bybit',
-  GAT: 'gateio',
-  CBP: 'coinbase',
-  BGT: 'bitget',
-  KRK: 'kraken',
-  KCS: 'kucoin',
-  MXC: 'mexc',
-  CDC: 'cryptocom',
-};
+const isPreferencesPatchOk = (res: {
+  url: () => string;
+  request: () => { method: () => string };
+  status: () => number;
+}) =>
+  res.url().includes('/v1/users/me/preferences') &&
+  res.request().method() === 'PATCH' &&
+  res.status() === 200;
 
 test.describe('Dashboard matrix, SSE stream, and filters', () => {
   test('receives live SSE opportunities, toggles routes with Postgres persistence, and filters table', async ({
@@ -20,21 +16,16 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
   }) => {
     await registerAndLogin(page);
 
-    // Wait for live SSE opportunities in OpportunitiesTable
-    const rows = page.locator('tr[data-testid^="opportunity-row-"]');
-    const firstRow = rows.first();
-    await expect(firstRow).toBeVisible();
+    // Verify SSE status indicator shows live
+    await expect(page.getByTestId('sse-status-dot')).toBeVisible();
+    await expect(page.getByText(/Ao vivo|Live/)).toBeVisible();
 
-    // Extract active route (buy/sell exchange IDs) and pair from the first row
-    const firstTestId = await firstRow.getAttribute('data-testid');
-    const firstPair = firstTestId?.replace('opportunity-row-', '') ?? '';
-    expect(firstPair.length).toBeGreaterThan(0);
-
-    const routeSrText =
-      (await firstRow.locator('td').nth(2).locator('.sr-only').textContent()) ?? '';
-    const [buyShort = '', sellShort = ''] = routeSrText.trim().split(/\s+/);
-    const buyId = SHORT_TO_EXCHANGE_ID[buyShort];
-    const sellId = SHORT_TO_EXCHANGE_ID[sellShort];
+    // Wait for deterministic ENS-USDT row and read its data-route atomically
+    const ensRow = page.locator('tr[data-pair="ENS-USDT"]').first();
+    await expect(ensRow).toBeVisible();
+    const route = await ensRow.getAttribute('data-route');
+    expect(route).toMatch(/^[a-z]+:[a-z]+$/);
+    const [buyId = '', sellId = ''] = (route ?? '').split(':');
     expect(buyId).toBeTruthy();
     expect(sellId).toBeTruthy();
 
@@ -43,78 +34,82 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     const cell = page.getByTestId(`matrix-cell-${buyId}-${sellId}`);
     await expect(cell).toBeVisible();
 
-    const disablePrefsPromise = page.waitForResponse(
-      (res) => res.url().includes('/preferences') && res.request().method() !== 'GET' && res.ok(),
-    );
-    await cell.click();
-    await expect(page.getByTestId('kpi-active-routes')).toContainText('89 / 90');
-    await expect(
-      page.locator('tbody tr td:nth-child(3) .sr-only', { hasText: `${buyShort} ${sellShort}` }),
-    ).toHaveCount(0);
-    await disablePrefsPromise;
+    const [disablePrefsRes] = await Promise.all([
+      page.waitForResponse(isPreferencesPatchOk),
+      cell.click(),
+    ]);
+    expect(disablePrefsRes.status()).toBe(200);
 
-    // Reload and verify 89 / 90 persisted in Postgres
+    await expect(page.getByTestId('kpi-active-routes')).toContainText('89 / 90');
+    await expect(page.locator(`tr[data-pair="ENS-USDT"][data-route="${route}"]`)).toHaveCount(0);
+
+    // Reload and verify 89 / 90 and route exclusion persisted in Postgres
     await page.reload();
     await expect(page.getByTestId('kpi-active-routes')).toContainText('89 / 90');
+    await expect(page.locator(`tr[data-pair="ENS-USDT"][data-route="${route}"]`)).toHaveCount(0);
 
     // Expand matrix again and test Clear (0 / 90) and Select All (90 / 90)
     await page.getByTestId('matrix-collapse-toggle').click();
 
-    const clearPrefsPromise = page.waitForResponse(
-      (res) => res.url().includes('/preferences') && res.request().method() !== 'GET' && res.ok(),
-    );
-    await page.getByTestId('matrix-clear').click();
+    const [clearPrefsRes] = await Promise.all([
+      page.waitForResponse(isPreferencesPatchOk),
+      page.getByTestId('matrix-clear').click(),
+    ]);
+    expect(clearPrefsRes.status()).toBe(200);
     await expect(page.getByTestId('kpi-active-routes')).toContainText('0 / 90');
-    await clearPrefsPromise;
+    await expect(page.locator('tr[data-testid^="opportunity-row-"]')).toHaveCount(0);
 
-    const selectAllPrefsPromise = page.waitForResponse(
-      (res) => res.url().includes('/preferences') && res.request().method() !== 'GET' && res.ok(),
-    );
-    await page.getByTestId('matrix-select-all').click();
+    const [selectAllPrefsRes] = await Promise.all([
+      page.waitForResponse(isPreferencesPatchOk),
+      page.getByTestId('matrix-select-all').click(),
+    ]);
+    expect(selectAllPrefsRes.status()).toBe(200);
     await expect(page.getByTestId('kpi-active-routes')).toContainText('90 / 90');
-    await selectAllPrefsPromise;
+    await expect(page.locator('tr[data-pair="ENS-USDT"]').first()).toBeVisible();
 
-    // Wait for rows to reappear after re-enabling all routes
-    await expect(firstRow).toBeVisible();
+    // Filter 1: Search ENS-USDT (inclusion + exclusion), then clear search
+    const searchInput = page.getByTestId('filter-search');
+    await searchInput.fill('ENS-USDT');
+    await expect(page.locator('tr[data-pair="ENS-USDT"]').first()).toBeVisible();
+    await expect(page.locator('tr[data-pair="BTC-USDT"]')).toHaveCount(0);
+    await searchInput.fill('');
+    await expect(page.locator('tr[data-pair="BTC-USDT"]').first()).toBeVisible();
 
-    // Test search filter
-    const baseAsset = firstPair.split('-')[0] ?? firstPair;
-    await page.getByTestId('filter-search').fill(baseAsset);
-    await expect(rows.first()).toContainText(baseAsset);
-
-    // Test Rede comum (network match) toggle
+    // Filter 2: Rede comum (network match) inclusion + exclusion, then toggle off
     const networkMatchBtn = page.getByTestId('filter-network-match');
     await networkMatchBtn.click();
     await expect(networkMatchBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('tr[data-pair="ENS-USDT"]').first()).toBeVisible();
+    await expect(page.locator('tr[data-pair="XRP-USDT"][data-route^="binance:"]')).toHaveCount(0);
     await networkMatchBtn.click();
     await expect(networkMatchBtn).toHaveAttribute('aria-pressed', 'false');
 
-    // Reset search before testing Favorites
-    await page.getByTestId('filter-reset-all').click();
-    await expect(firstRow).toBeVisible();
-
-    // Favorite the first row's pair and filter by Favoritos
-    const favPairTestId = await rows.first().getAttribute('data-testid');
-    const favPair = favPairTestId?.replace('opportunity-row-', '') ?? '';
-    const favPrefsPromise = page.waitForResponse(
-      (res) => res.url().includes('/preferences') && res.request().method() !== 'GET' && res.ok(),
-    );
-    await rows.first().locator('td').first().locator('button').click();
-    await favPrefsPromise;
+    // Filter 3: Favoritos (favorite ENS-USDT, filter only favorites, inclusion + exclusion, toggle off)
+    const [favPrefsRes] = await Promise.all([
+      page.waitForResponse(isPreferencesPatchOk),
+      page.getByRole('button', { name: 'Favoritar ENS-USDT' }).first().click(),
+    ]);
+    expect(favPrefsRes.status()).toBe(200);
 
     const onlyFavsBtn = page.getByTestId('filter-only-favorites');
     await onlyFavsBtn.click();
     await expect(onlyFavsBtn).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId(`opportunity-row-${favPair}`).first()).toBeVisible();
+    await expect(page.locator('tr[data-pair="ENS-USDT"]').first()).toBeVisible();
+    await expect(page.locator('tr[data-pair="BTC-USDT"]')).toHaveCount(0);
+    await onlyFavsBtn.click();
+    await expect(onlyFavsBtn).toHaveAttribute('aria-pressed', 'false');
 
-    // Test Spread mín. preset 2% + Reset all
+    // Filter 4: Spread mín. 2% (inclusion + exclusion), then reset all
     const spreadPreset2 = page.getByTestId('filter-spread-preset-2');
     await spreadPreset2.click();
     await expect(spreadPreset2).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('tr[data-pair="ENS-USDT"]').first()).toBeVisible();
+    await expect(page.locator('tr[data-pair="BTC-USDT"]')).toHaveCount(0);
 
     await page.getByTestId('filter-reset-all').click();
-    await expect(page.getByTestId('filter-search')).toHaveValue('');
+    await expect(searchInput).toHaveValue('');
     await expect(onlyFavsBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(spreadPreset2).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('tr[data-pair="BTC-USDT"]').first()).toBeVisible();
   });
 });

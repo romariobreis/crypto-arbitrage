@@ -128,6 +128,8 @@ const OpportunityRow = memo(function OpportunityRow({
   return (
     <tr
       data-testid={`opportunity-row-${opp.pair}`}
+      data-route={`${opp.buyExchange}:${opp.sellExchange}`}
+      data-pair={opp.pair}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('a, button, input, select')) return;
         onNavigate(opp.id);
