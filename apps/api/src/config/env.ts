@@ -1,6 +1,33 @@
 import { loadEnv } from '@arb/config';
 import { z } from 'zod';
 
+const FORBIDDEN_SECRET_PREFIXES = ['change-me-', 'e2e-test-', 'ci-test-', 'dev-local-'] as const;
+
+function isPlaceholderSecret(value: string): boolean {
+  const lower = value.toLowerCase();
+  return FORBIDDEN_SECRET_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+function isAllowedProductionOrigin(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '*') {
+    return false;
+  }
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== 'https:') {
+      return false;
+    }
+    const host = url.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const ApiEnvSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -21,22 +48,38 @@ export const ApiEnvSchema = z
     if (data.NODE_ENV !== 'production') {
       return;
     }
-    const forbiddenPrefixes = ['change-me-', 'e2e-test-'];
-    if (forbiddenPrefixes.some((prefix) => data.JWT_SECRET.startsWith(prefix))) {
+    if (isPlaceholderSecret(data.JWT_SECRET)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['JWT_SECRET'],
         message: 'JWT_SECRET must not use a placeholder or test prefix in production',
       });
     }
-    if (
-      data.JWT_REFRESH_SECRET &&
-      forbiddenPrefixes.some((prefix) => data.JWT_REFRESH_SECRET!.startsWith(prefix))
-    ) {
+    if (data.JWT_REFRESH_SECRET && isPlaceholderSecret(data.JWT_REFRESH_SECRET)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['JWT_REFRESH_SECRET'],
         message: 'JWT_REFRESH_SECRET must not use a placeholder or test prefix in production',
+      });
+    }
+    const corsOrigins = data.CORS_ORIGINS.split(',')
+      .map((origin) => origin.trim())
+      .filter((origin) => origin.length > 0);
+    if (
+      corsOrigins.length === 0 ||
+      corsOrigins.some((origin) => !isAllowedProductionOrigin(origin))
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CORS_ORIGINS'],
+        message: 'CORS_ORIGINS must contain only non-localhost HTTPS origins in production',
+      });
+    }
+    if (!isAllowedProductionOrigin(data.FRONTEND_URL)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['FRONTEND_URL'],
+        message: 'FRONTEND_URL must be a non-localhost HTTPS URL in production',
       });
     }
   });

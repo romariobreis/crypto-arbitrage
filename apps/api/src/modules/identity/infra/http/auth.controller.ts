@@ -45,6 +45,7 @@ const REFRESH_COOKIE_NAME = 'refreshToken';
 const OAUTH_STATE_COOKIE_NAME = 'oauth_state';
 const REFRESH_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 const AUTH_RATE_LIMIT = process.env['NODE_ENV'] === 'test' ? 200 : 10;
+const AUTH_REFRESH_LIMIT = process.env['NODE_ENV'] === 'test' ? 200 : 20;
 
 export interface AuthResponseBody {
   user: PublicUser;
@@ -130,7 +131,7 @@ export class AuthController {
   }
 
   @Get('google/callback')
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Throttle({ default: { limit: AUTH_REFRESH_LIMIT, ttl: 60_000 } })
   async googleCallback(
     @Query('code') code: string | undefined,
     @Query('state') state: string | undefined,
@@ -177,7 +178,7 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Throttle({ default: { limit: AUTH_REFRESH_LIMIT, ttl: 60_000 } })
   async refresh(
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -204,7 +205,7 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @Throttle({ default: { limit: AUTH_REFRESH_LIMIT, ttl: 60_000 } })
   async logout(
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,

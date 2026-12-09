@@ -17,8 +17,10 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     await registerAndLogin(page);
 
     // Verify SSE status indicator shows live
-    await expect(page.getByTestId('sse-status-dot')).toBeVisible();
-    await expect(page.getByText(/Ao vivo|Live/)).toBeVisible();
+    const sseStatusDot = page.getByTestId('sse-status-dot');
+    await expect(sseStatusDot).toBeVisible();
+    await expect(sseStatusDot).toHaveAttribute('title', /^(Ao vivo|Live)$/);
+    await expect(page.locator('[aria-live="polite"]')).toHaveText(/^(Ao vivo|Live)$/);
 
     // Wait for deterministic ENS-USDT row and read its data-route atomically
     const ensRow = page.locator('tr[data-pair="ENS-USDT"]').first();
@@ -46,6 +48,7 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     // Reload and verify 89 / 90 and route exclusion persisted in Postgres
     await page.reload();
     await expect(page.getByTestId('kpi-active-routes')).toContainText('89 / 90');
+    await expect(page.locator('tr[data-pair="ENS-USDT"]').first()).toBeVisible();
     await expect(page.locator(`tr[data-pair="ENS-USDT"][data-route="${route}"]`)).toHaveCount(0);
 
     // Expand matrix again and test Clear (0 / 90) and Select All (90 / 90)
@@ -76,18 +79,25 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     await expect(page.locator('tr[data-pair="BTC-USDT"]').first()).toBeVisible();
 
     // Filter 2: Rede comum (network match) inclusion + exclusion, then toggle off
+    const infeasibleXrp = page.locator('tr[data-pair="XRP-USDT"][data-route^="binance:"]');
+    await expect(infeasibleXrp.first()).toBeVisible();
+
     const networkMatchBtn = page.getByTestId('filter-network-match');
     await networkMatchBtn.click();
     await expect(networkMatchBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('tr[data-pair="ENS-USDT"]').first()).toBeVisible();
-    await expect(page.locator('tr[data-pair="XRP-USDT"][data-route^="binance:"]')).toHaveCount(0);
+    await expect(infeasibleXrp).toHaveCount(0);
     await networkMatchBtn.click();
     await expect(networkMatchBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(infeasibleXrp.first()).toBeVisible();
 
     // Filter 3: Favoritos (favorite ENS-USDT, filter only favorites, inclusion + exclusion, toggle off)
     const [favPrefsRes] = await Promise.all([
       page.waitForResponse(isPreferencesPatchOk),
-      page.getByRole('button', { name: 'Favoritar ENS-USDT' }).first().click(),
+      page
+        .getByRole('button', { name: /Favoritar ENS-USDT|Favorite ENS-USDT/i })
+        .first()
+        .click(),
     ]);
     expect(favPrefsRes.status()).toBe(200);
 

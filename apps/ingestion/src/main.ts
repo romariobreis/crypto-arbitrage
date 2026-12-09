@@ -110,7 +110,14 @@ async function seedMockRedisState(redis: Redis): Promise<void> {
     }
   });
 
-  await pipeline.exec();
+  const results = await pipeline.exec();
+  if (results) {
+    for (const [err] of results) {
+      if (err) {
+        throw err;
+      }
+    }
+  }
 }
 
 async function bootstrap(): Promise<void> {
@@ -168,6 +175,13 @@ async function bootstrap(): Promise<void> {
       clearInterval(mockSeedTimer);
     }
     await orchestrator.stop();
+    try {
+      await publisher.close();
+    } catch (err) {
+      consoleLogger.warn('Failed to close tick publisher cleanly', {
+        error: (err as Error).message,
+      });
+    }
     if (mockSeedRedis) {
       if (mockSeedRedis.status === 'ready') {
         await mockSeedRedis.quit();

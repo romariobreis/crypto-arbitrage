@@ -29,12 +29,20 @@ RUN pnpm --filter @arb/domain build \
   && pnpm --filter @arb/api build \
   && pnpm --filter @arb/api --prod deploy /deployed-api \
   && pnpm --filter @arb/database --prod deploy /deployed-db \
-  && cp -r packages/database/prisma /deployed-db/prisma \
   && PRISMA_GEN_DIR=$(find /app/node_modules/.pnpm -maxdepth 4 -type d -name ".prisma" | head -n1) \
-  && for target in $(find /deployed-api/node_modules/.pnpm /deployed-db/node_modules/.pnpm -maxdepth 2 -type d -name "@prisma+client@*"); do rm -rf "$target/node_modules/.prisma" && cp -r "$PRISMA_GEN_DIR" "$target/node_modules/.prisma"; done
+  && test -n "$PRISMA_GEN_DIR" \
+  && TARGETS=$(find /deployed-api/node_modules/.pnpm /deployed-db/node_modules/.pnpm -maxdepth 2 -type d -name "@prisma+client@*") \
+  && test -n "$TARGETS" \
+  && for target in $TARGETS; do rm -rf "$target/node_modules/.prisma" && cp -r "$PRISMA_GEN_DIR" "$target/node_modules/.prisma"; done
 
 FROM base AS runtime
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+  HOME=/tmp \
+  XDG_CACHE_HOME=/tmp/.cache \
+  XDG_CONFIG_HOME=/tmp/.config \
+  XDG_DATA_HOME=/tmp/.local/share \
+  XDG_STATE_HOME=/tmp/.local/state \
+  CHECKPOINT_DISABLE=1
 RUN printf '{"name":"crypto-arbitrage","private":true,"packageManager":"pnpm@9.15.4"}\n' > /app/package.json \
   && printf "packages:\n  - 'apps/api'\n  - 'packages/database'\n" > /app/pnpm-workspace.yaml
 COPY --from=builder --chown=root:root /deployed-api /app/apps/api

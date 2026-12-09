@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "main": "./dist/main.js",
+  "files": [
+    "dist"
+  ],
   "dependencies": {
     "@arb/config": "workspace:*",
     "@arb/contracts": "workspace:*",

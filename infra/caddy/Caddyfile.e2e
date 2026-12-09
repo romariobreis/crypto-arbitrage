@@ -4,7 +4,7 @@
 		>Referrer-Policy "strict-origin-when-cross-origin"
 		>X-Frame-Options "DENY"
 		>Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
-		>Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		>Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://lh3.googleusercontent.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
 		-X-Powered-By
 	}
@@ -29,8 +29,10 @@
 	handle {
 		encode zstd gzip
 		root * /srv
-		header /index.html Cache-Control "no-cache"
-		try_files {path} /index.html
-		file_server
+		route {
+			try_files {path} /index.html
+			header /index.html Cache-Control "no-cache"
+			file_server
+		}
 	}
 }

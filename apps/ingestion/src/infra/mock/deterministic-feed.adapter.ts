@@ -23,7 +23,8 @@ export function getMockExchangeOffset(exchangeIndex: number, pair: string): numb
   const maxIndex = Math.max(1, EXCHANGE_IDS.length - 1);
   if (pair === 'ENS-USDT') {
     if (exchangeIndex === 0) return -0.018; // binance low ask -> >3.0% net spread
-    if (exchangeIndex === 1 || exchangeIndex === 3) return 0.018; // okx & gateio high bid
+    if (exchangeIndex === 1) return 0.019; // okx strictly highest bid
+    if (exchangeIndex === 3) return 0.017; // gateio second-highest bid (no tie with okx)
     return ((exchangeIndex / maxIndex) * 2 - 1) * 0.005;
   }
   if (pair === 'XRP-USDT') {

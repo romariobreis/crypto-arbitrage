@@ -1,14 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { registerAndLogin } from '../fixtures/auth.fixture.js';
 
-const isPreferencesPatchOk = (res: {
-  url: () => string;
-  request: () => { method: () => string };
-  status: () => number;
-}) =>
-  res.url().includes('/v1/users/me/preferences') &&
-  res.request().method() === 'PATCH' &&
-  res.status() === 200;
+const isApiResponse =
+  (path: string, method: 'GET' | 'POST' | 'PATCH', status: number) =>
+  (res: { url: () => string; request: () => { method: () => string }; status: () => number }) =>
+    res.url().includes(path) && res.request().method() === method && res.status() === status;
+
+const isPreferencesPatchOk = isApiResponse('/v1/users/me/preferences', 'PATCH', 200);
 
 test.describe('Auth and user preferences persistence', () => {
   test('registers, persists session across reload, persists theme & locale in Postgres without localStorage, logs out, and logs back in', async ({
@@ -46,14 +44,10 @@ test.describe('Auth and user preferences persistence', () => {
     // Clear localStorage before reload to prove preferences restore from Postgres
     await page.evaluate(() => window.localStorage.clear());
 
-    const prefsGetPromise = page.waitForResponse(
-      (res) =>
-        res.url().includes('/v1/users/me/preferences') &&
-        res.request().method() === 'GET' &&
-        res.status() === 200,
-    );
-    await page.reload();
-    const prefsGetRes = await prefsGetPromise;
+    const [prefsGetRes] = await Promise.all([
+      page.waitForResponse(isApiResponse('/v1/users/me/preferences', 'GET', 200)),
+      page.reload(),
+    ]);
     expect(prefsGetRes.status()).toBe(200);
 
     await expect(page).toHaveURL(/\/$/);
@@ -78,8 +72,12 @@ test.describe('Auth and user preferences persistence', () => {
     await expect(page.getByTestId('logout-button')).toContainText('Sair');
     await expect(page.getByTestId('kpi-active-routes')).toContainText('ROTAS ATIVAS');
 
-    // Logout -> redirected to /login, navigating to / redirects back to /login
-    await page.getByTestId('logout-button').click();
+    // Logout -> await POST /v1/auth/logout (204), redirected to /login, navigating to / redirects back to /login
+    const [logoutRes] = await Promise.all([
+      page.waitForResponse(isApiResponse('/v1/auth/logout', 'POST', 204)),
+      page.getByTestId('logout-button').click(),
+    ]);
+    expect(logoutRes.status()).toBe(204);
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByTestId('login-submit')).toBeVisible();
 
@@ -91,12 +89,7 @@ test.describe('Auth and user preferences persistence', () => {
     await page.getByTestId('login-email').fill(user.email);
     await page.getByTestId('login-password').fill(user.password);
     const [loginRes] = await Promise.all([
-      page.waitForResponse(
-        (res) =>
-          res.url().includes('/v1/auth/login') &&
-          res.request().method() === 'POST' &&
-          res.status() === 200,
-      ),
+      page.waitForResponse(isApiResponse('/v1/auth/login', 'POST', 200)),
       page.getByTestId('login-submit').click(),
     ]);
     expect(loginRes.status()).toBe(200);

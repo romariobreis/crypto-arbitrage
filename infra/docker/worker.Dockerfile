@@ -35,9 +35,14 @@ RUN pnpm --filter @arb/domain build \
 FROM node:22-alpine AS runtime
 RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+  HOME=/tmp \
+  XDG_CACHE_HOME=/tmp/.cache \
+  XDG_CONFIG_HOME=/tmp/.config \
+  XDG_DATA_HOME=/tmp/.local/share \
+  XDG_STATE_HOME=/tmp/.local/state \
+  CHECKPOINT_DISABLE=1
 COPY --from=builder --chown=root:root /deployed /app
-RUN ln -s /app/dist/main.js /app/entrypoint.js
 
 USER node
-CMD ["node", "/app/entrypoint.js"]
+CMD ["node", "/app/dist/main.js"]

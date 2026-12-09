@@ -109,21 +109,42 @@ async function bootstrap(): Promise<void> {
 
   console.log('[ArbitrageEngine] running');
 
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     if (snapshotTimer) clearInterval(snapshotTimer);
     evaluator.stop();
-    await tickSubscriber.stop();
-    if (subscriber.status === 'ready') {
-      await subscriber.quit();
-    } else {
-      subscriber.disconnect();
+    try {
+      await tickSubscriber.stop();
+    } catch (err) {
+      console.error('[ArbitrageEngine] tickSubscriber.stop error:', (err as Error).message);
     }
-    if (redis.status === 'ready') {
-      await redis.quit();
-    } else {
-      redis.disconnect();
+    try {
+      if (subscriber.status === 'ready') {
+        await subscriber.quit();
+      } else {
+        subscriber.disconnect();
+      }
+    } catch (err) {
+      console.error('[ArbitrageEngine] subscriber shutdown error:', (err as Error).message);
     }
-    if (prisma) await prisma.$disconnect();
+    try {
+      if (redis.status === 'ready') {
+        await redis.quit();
+      } else {
+        redis.disconnect();
+      }
+    } catch (err) {
+      console.error('[ArbitrageEngine] redis shutdown error:', (err as Error).message);
+    }
+    if (prisma) {
+      try {
+        await prisma.$disconnect();
+      } catch (err) {
+        console.error('[ArbitrageEngine] prisma.$disconnect error:', (err as Error).message);
+      }
+    }
     process.exit(0);
   };
 
