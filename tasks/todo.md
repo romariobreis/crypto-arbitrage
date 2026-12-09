@@ -489,12 +489,12 @@ Plan: [plan.md](./plan.md)
 ### Task 25: Create production Dockerfiles, `infra/caddy/Caddyfile`, `infra/docker-compose.prod.yml` & `infra/docker-compose.e2e.yml`
 **Description:** Create multi-stage Node 22 Alpine Dockerfiles (`api.Dockerfile`, `worker.Dockerfile`, `web.Dockerfile`), Caddyfile (automatic TLS, static SPA, `/v1/*` reverse proxy with `flush_interval -1` for SSE), `docker-compose.prod.yml` (env-configurable `mem_limit`, log rotation, healthchecks), and `docker-compose.e2e.yml` (`INGESTION_MODE=mock`).
 **Acceptance criteria:**
-- [ ] `docker compose -f infra/docker-compose.e2e.yml build` succeeds for all services.
-- [ ] Caddy proxies `/v1/arbitrage/stream` with `flush_interval -1` (zero SSE buffering).
+- [x] `docker compose -f infra/docker-compose.e2e.yml build` succeeds for all services.
+- [x] Caddy proxies `/v1/arbitrage/stream` with `flush_interval -1` (zero SSE buffering).
 **Verification:**
-- [ ] Tests pass: N/A (infra task)
-- [ ] Build succeeds: `docker compose -f infra/docker-compose.e2e.yml config` and `docker compose -f infra/docker-compose.prod.yml config`
-- [ ] Manual check: Start `docker-compose.e2e.yml` locally and verify `/v1/health` and SPA load.
+- [x] Tests pass: N/A (infra task)
+- [x] Build succeeds: `docker compose -f infra/docker-compose.e2e.yml config` and `docker compose -f infra/docker-compose.prod.yml config`
+- [x] Manual check: Start `docker-compose.e2e.yml` locally and verify `/v1/health` and SPA load.
 **Dependencies:** Task 24
 **Files likely touched:**
 - `infra/docker/api.Dockerfile`
@@ -507,12 +507,12 @@ Plan: [plan.md](./plan.md)
 ### Task 26: Implement Playwright E2E test suite (`e2e/`: auth/preferences, theme/i18n, matrix+SSE, filters, detail+calculator)
 **Description:** Set up Playwright in `e2e/` and implement deterministic E2E tests against `docker-compose.e2e.yml` (`INGESTION_MODE=mock`) covering registration/login + reload persistence, theme + `pt-BR`/`en` toggle, 10×10 matrix route toggling + live SSE filtering, search/network/favorites filters, and opportunity detail + calculator + external exchange links.
 **Acceptance criteria:**
-- [ ] All Playwright specs pass against the containerized stack with zero fixed `waitForTimeout()` calls.
-- [ ] Failed runs capture traces and screenshots for debugging.
+- [x] All Playwright specs pass against the containerized stack with zero fixed `waitForTimeout()` calls.
+- [x] Failed runs capture traces and screenshots for debugging.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/e2e test`
-- [ ] Build succeeds: `pnpm --filter @arb/e2e typecheck`
-- [ ] Manual check: Run twice consecutively to confirm zero flakiness.
+- [x] Tests pass: `pnpm --filter @arb/e2e test`
+- [x] Build succeeds: `pnpm --filter @arb/e2e typecheck`
+- [x] Manual check: Run twice consecutively to confirm zero flakiness.
 **Dependencies:** Task 25
 **Files likely touched:**
 - `e2e/playwright.config.ts`
@@ -525,13 +525,13 @@ Plan: [plan.md](./plan.md)
 ### Task 27: Create `.github/workflows/main-e2e-deploy.yml` (E2E on merge to `main` → gated Hostinger VPS deploy with explicit `prisma migrate deploy`)
 **Description:** Create `.github/workflows/main-e2e-deploy.yml` triggered on `push` to `main`: Job 1 (`e2e`) brings up `docker-compose.e2e.yml`, runs `prisma migrate deploy`, and executes Playwright E2E; Job 2 (`deploy`, `needs: e2e`) SSHs into the Hostinger VPS, pulls `main`, builds production images, runs explicit `prisma:migrate:deploy` one-off container, runs `up -d --remove-orphans`, and verifies `/v1/health`.
 **Acceptance criteria:**
-- [ ] `deploy` job strictly depends on `e2e` passing (`needs: e2e`).
-- [ ] Deploy script runs `prisma migrate deploy` in a one-off container before `docker compose up -d`.
-- [ ] Required GitHub Secrets (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_APP_DIR`) are documented.
+- [x] `deploy` job strictly depends on `e2e` passing (`needs: e2e`).
+- [x] Deploy script runs `prisma migrate deploy` in a one-off container before `docker compose up -d`.
+- [x] Required GitHub Secrets (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_APP_DIR`) are documented.
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @arb/e2e test`
-- [ ] Build succeeds: YAML syntax & actionlint/schema validation on `.github/workflows/main-e2e-deploy.yml`
-- [ ] Manual check: Dry-run review of SSH deploy steps and healthcheck curl.
+- [x] Tests pass: `pnpm --filter @arb/e2e test`
+- [x] Build succeeds: YAML syntax & actionlint/schema validation on `.github/workflows/main-e2e-deploy.yml`
+- [x] Manual check: Dry-run review of SSH deploy steps and healthcheck curl.
 **Dependencies:** Task 26
 **Files likely touched:**
 - `.github/workflows/main-e2e-deploy.yml`
@@ -540,6 +540,6 @@ Plan: [plan.md](./plan.md)
 **Estimated scope:** Small (3 files)
 
 ### Checkpoint 8: After Tasks 25–27 (V1 Release Ready)
-- [ ] Full containerized Playwright E2E suite passes 100%
-- [ ] `.github/workflows/main-e2e-deploy.yml` & Hostinger VPS production compose verified
-- [ ] All V1 Success Criteria across all 8 specs satisfied
+- [x] Full containerized Playwright E2E suite passes 100%
+- [x] `.github/workflows/main-e2e-deploy.yml` & Hostinger VPS production compose verified
+- [x] All V1 Success Criteria across all 8 specs satisfied

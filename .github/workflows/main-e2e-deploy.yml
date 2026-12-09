@@ -1,0 +1,104 @@
+name: E2E and Deploy
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  e2e:
+    name: E2E Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @arb/e2e exec playwright install chromium --with-deps
+
+      - name: Start E2E Docker Compose stack
+        run: docker compose -f infra/docker-compose.e2e.yml up -d --build
+
+      - name: Run database migrations
+        run: docker compose -f infra/docker-compose.e2e.yml run --rm api pnpm --filter @arb/database prisma:migrate:deploy
+
+      - name: Wait for API health via Caddy
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/v1/health; then
+              echo ""
+              echo "Stack is healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Timed out waiting for http://localhost:8080/v1/health"
+          docker compose -f infra/docker-compose.e2e.yml logs
+          exit 1
+
+      - name: Run Playwright E2E suite
+        env:
+          PLAYWRIGHT_BASE_URL: http://localhost:8080
+        run: pnpm --filter @arb/e2e test
+
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
+
+      - name: Teardown E2E Docker Compose stack
+        if: always()
+        run: docker compose -f infra/docker-compose.e2e.yml down -v
+
+  deploy:
+    name: Deploy to VPS
+    needs: e2e
+    if: ${{ github.ref == 'refs/heads/main' && (vars.VPS_DEPLOY_ENABLED == 'true' || secrets.VPS_HOST != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd "${{ secrets.VPS_APP_DIR }}"
+            git fetch origin main
+            git reset --hard origin/main
+            docker compose -f infra/docker-compose.prod.yml build
+            docker compose -f infra/docker-compose.prod.yml run --rm api pnpm --filter @arb/database prisma:migrate:deploy
+            docker compose -f infra/docker-compose.prod.yml up -d --remove-orphans
+            for i in $(seq 1 30); do
+              if curl -fsS -k "https://localhost/v1/health" >/dev/null 2>&1 || curl -fsS "http://localhost/v1/health" >/dev/null 2>&1; then
+                echo "Production healthcheck passed"
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Production healthcheck failed"
+            exit 1

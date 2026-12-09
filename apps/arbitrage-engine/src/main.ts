@@ -51,7 +51,10 @@ async function bootstrap(): Promise<void> {
     console.error('[EngineRedis] error:', err.message);
   });
 
-  const subscriber = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 3 });
+  const subscriber = new Redis(env.REDIS_URL, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+  });
   subscriber.on('error', (err) => {
     console.error('[EngineRedisSub] error:', err.message);
   });

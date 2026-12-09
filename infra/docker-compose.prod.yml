@@ -1,0 +1,155 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_POSTGRES:-512m}
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-arb}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-arb}
+      POSTGRES_DB: ${POSTGRES_DB:-crypto_arbitrage}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-arb} -d ${POSTGRES_DB:-crypto_arbitrage}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_REDIS:-256m}
+    logging: *default-logging
+    volumes:
+      - redis_prod_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_API:-512m}
+    logging: *default-logging
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-arb}:${POSTGRES_PASSWORD:-arb}@postgres:5432/${POSTGRES_DB:-crypto_arbitrage}?schema=public
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://${APP_DOMAIN:-localhost}}
+      FRONTEND_URL: ${FRONTEND_URL:-https://${APP_DOMAIN:-localhost}}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/v1/health']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  ingestion:
+    build:
+      context: ..
+      dockerfile: infra/docker/worker.Dockerfile
+      args:
+        APP_NAME: ingestion
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_INGESTION:-384m}
+    logging: *default-logging
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  metadata:
+    build:
+      context: ..
+      dockerfile: infra/docker/worker.Dockerfile
+      args:
+        APP_NAME: metadata
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_METADATA:-256m}
+    logging: *default-logging
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-arb}:${POSTGRES_PASSWORD:-arb}@postgres:5432/${POSTGRES_DB:-crypto_arbitrage}?schema=public
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  arbitrage-engine:
+    build:
+      context: ..
+      dockerfile: infra/docker/worker.Dockerfile
+      args:
+        APP_NAME: arbitrage-engine
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_ENGINE:-384m}
+    logging: *default-logging
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-arb}:${POSTGRES_PASSWORD:-arb}@postgres:5432/${POSTGRES_DB:-crypto_arbitrage}?schema=public
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        VITE_API_BASE_URL: ''
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_WEB:-128m}
+    logging: *default-logging
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres_prod_data:
+  redis_prod_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,19 @@
+:80 {
+	encode zstd gzip
+
+	handle /v1/arbitrage/stream {
+		reverse_proxy api:3000 {
+			flush_interval -1
+		}
+	}
+
+	handle /v1/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

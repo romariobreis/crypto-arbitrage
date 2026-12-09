@@ -1,0 +1,100 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: arb
+      POSTGRES_PASSWORD: arb
+      POSTGRES_DB: crypto_arbitrage
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U arb -d crypto_arbitrage']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+    environment:
+      NODE_ENV: test
+      PORT: 3000
+      DATABASE_URL: postgresql://arb:arb@postgres:5432/crypto_arbitrage?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: e2e-test-jwt-secret-must-be-at-least-32-characters
+      JWT_REFRESH_SECRET: e2e-test-refresh-secret-must-be-at-least-32-chars
+      CORS_ORIGINS: http://localhost:8080
+      FRONTEND_URL: http://localhost:8080
+      DEFAULT_TAKER_RATE: '0.001'
+      DEFAULT_WITHDRAWAL_USD: '5.0'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/v1/health']
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  ingestion:
+    build:
+      context: ..
+      dockerfile: infra/docker/worker.Dockerfile
+      args:
+        APP_NAME: ingestion
+    environment:
+      REDIS_URL: redis://redis:6379
+      INGESTION_MODE: mock
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  arbitrage-engine:
+    build:
+      context: ..
+      dockerfile: infra/docker/worker.Dockerfile
+      args:
+        APP_NAME: arbitrage-engine
+    environment:
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgresql://arb:arb@postgres:5432/crypto_arbitrage?schema=public
+      DEPTH_ENABLED: 'false'
+      ENABLE_SNAPSHOT_PERSISTENCE: 'false'
+      REFERENCE_NOTIONAL_USD: '1000'
+      DEFAULT_TAKER_RATE: '0.001'
+      DEFAULT_WITHDRAWAL_USD: '5.0'
+      ENGINE_DEBOUNCE_MS: '100'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        VITE_API_BASE_URL: ''
+    ports:
+      - '8080:80'
+    volumes:
+      - ./caddy/Caddyfile.e2e:/etc/caddy/Caddyfile:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://localhost:80/']
+      interval: 5s
+      timeout: 5s
+      retries: 10
