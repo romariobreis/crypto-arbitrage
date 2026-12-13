@@ -20,12 +20,11 @@ interface SimulateResponseBody {
   netProfitUsd: number;
 }
 
-const isSimulateWithAmountOk =
+const isSimulateWithAmount =
   (investmentUsd: number) =>
   (res: {
     url: () => string;
     request: () => { method: () => string; postDataJSON: () => unknown };
-    status: () => number;
   }) => {
     if (!res.url().includes('/v1/calculator/simulate') || res.request().method() !== 'POST') {
       return false;
@@ -44,7 +43,7 @@ test.describe('Opportunity detail page', () => {
     await expect(ensRow).toBeVisible();
 
     const [initialSimRes] = await Promise.all([
-      page.waitForResponse(isSimulateWithAmountOk(1000)),
+      page.waitForResponse(isSimulateWithAmount(1000)),
       ensRow.click(),
     ]);
 
@@ -122,7 +121,7 @@ test.describe('Opportunity detail page', () => {
     await expect(calcModeBadge).toContainText(/VWAP Servidor|Server VWAP/);
 
     const [sim5kRes] = await Promise.all([
-      page.waitForResponse(isSimulateWithAmountOk(5000)),
+      page.waitForResponse(isSimulateWithAmount(5000)),
       page.getByTestId('calculator-preset-5000').click(),
     ]);
     expect(sim5kRes.status()).toBe(200);
@@ -136,7 +135,7 @@ test.describe('Opportunity detail page', () => {
     const net5kText = (await calcNetUsd.textContent()) ?? '';
 
     const [sim10kRes] = await Promise.all([
-      page.waitForResponse(isSimulateWithAmountOk(10000)),
+      page.waitForResponse(isSimulateWithAmount(10000)),
       page.getByTestId('calculator-preset-10000').click(),
     ]);
     expect(sim10kRes.status()).toBe(200);

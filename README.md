@@ -42,7 +42,7 @@ docker compose -f infra/docker-compose.e2e.yml down -v
 
 ## Production Deployment
 
-1. Configure `.env` (with `chmod 600 .env`) on the target host with strong `JWT_SECRET`, `JWT_REFRESH_SECRET`, URL-safe (`[A-Za-z0-9._~-]`) `POSTGRES_PASSWORD` and `REDIS_PASSWORD`, `APP_DOMAIN`, `FRONTEND_URL`, `CORS_ORIGINS`, and `GOOGLE_CALLBACK_URL` (e.g. `https://<APP_DOMAIN>/v1/auth/google/callback`).
+1. Configure `.env` (with `chmod 600 .env`) on the target host with strong `JWT_SECRET`, `JWT_REFRESH_SECRET`, `POSTGRES_USER`, `POSTGRES_DB`, URL-safe (`[A-Za-z0-9._~-]`) `POSTGRES_PASSWORD` and `REDIS_PASSWORD`, `APP_DOMAIN`, `FRONTEND_URL`, `CORS_ORIGINS`, and `GOOGLE_CALLBACK_URL` (e.g. `https://<APP_DOMAIN>/v1/auth/google/callback`).
 2. Build, migrate, and start the production stack:
    ```bash
    docker compose --env-file .env -f infra/docker-compose.prod.yml build

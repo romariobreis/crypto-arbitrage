@@ -54,11 +54,12 @@ export class RedisTickPublisherAdapter implements TickPublisherPort, HealthRepor
       }
 
       const results = await pipeline.exec();
-      if (results) {
-        for (const [err] of results) {
-          if (err) {
-            throw err;
-          }
+      if (results === null) {
+        throw new Error('Tick batch pipeline.exec() returned null (connection lost)');
+      }
+      for (const [err] of results) {
+        if (err) {
+          throw err;
         }
       }
     }
@@ -72,7 +73,11 @@ export class RedisTickPublisherAdapter implements TickPublisherPort, HealthRepor
   async close(): Promise<void> {
     if (this.ownsConnection) {
       if (this.redis.status === 'ready') {
-        await this.redis.quit();
+        try {
+          await this.redis.quit();
+        } catch {
+          this.redis.disconnect();
+        }
       } else {
         this.redis.disconnect();
       }

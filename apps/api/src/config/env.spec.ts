@@ -120,16 +120,40 @@ describe('ApiEnvSchema', () => {
       NODE_ENV: 'production',
       GOOGLE_CLIENT_ID: 'test-client-id',
       GOOGLE_CLIENT_SECRET: 'test-client-secret',
-      GOOGLE_CALLBACK_URL: 'http://localhost:3000/v1/auth/google/callback',
+      GOOGLE_CALLBACK_URL: 'http://app.example.com/v1/auth/google/callback',
       CORS_ORIGINS: 'https://app.example.com',
       FRONTEND_URL: 'https://app.example.com',
     });
 
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error.issues.find((i) => i.path[0] === 'GOOGLE_CALLBACK_URL')).toBeDefined();
+      const issue = result.error.issues.find((i) => i.path[0] === 'GOOGLE_CALLBACK_URL');
+      expect(issue).toBeDefined();
+      expect(issue?.message).toMatch(/HTTPS/i);
     }
   });
+
+  it.each(['https://localhost/v1/auth/google/callback', 'https://[::1]/v1/auth/google/callback'])(
+    'rejects loopback GOOGLE_CALLBACK_URL (%s) in production when OAuth is configured',
+    (callbackUrl) => {
+      const result = ApiEnvSchema.safeParse({
+        ...BASE_ENV,
+        NODE_ENV: 'production',
+        GOOGLE_CLIENT_ID: 'test-client-id',
+        GOOGLE_CLIENT_SECRET: 'test-client-secret',
+        GOOGLE_CALLBACK_URL: callbackUrl,
+        CORS_ORIGINS: 'https://app.example.com',
+        FRONTEND_URL: 'https://app.example.com',
+      });
+
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        const issue = result.error.issues.find((i) => i.path[0] === 'GOOGLE_CALLBACK_URL');
+        expect(issue).toBeDefined();
+        expect(issue?.message).toMatch(/loopback/i);
+      }
+    },
+  );
 
   it('rejects malformed GOOGLE_CALLBACK_URL in production when OAuth is configured', () => {
     const result = ApiEnvSchema.safeParse({
@@ -144,7 +168,9 @@ describe('ApiEnvSchema', () => {
 
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error.issues.find((i) => i.path[0] === 'GOOGLE_CALLBACK_URL')).toBeDefined();
+      const issue = result.error.issues.find((i) => i.path[0] === 'GOOGLE_CALLBACK_URL');
+      expect(issue).toBeDefined();
+      expect(issue?.message).toMatch(/valid URL/i);
     }
   });
 

@@ -8,6 +8,21 @@ function isPlaceholderSecret(value: string): boolean {
   return FORBIDDEN_SECRET_PREFIXES.some((prefix) => lower.startsWith(prefix));
 }
 
+function isLoopbackHost(host: string): boolean {
+  const lower = host.toLowerCase();
+  return (
+    lower === 'localhost' ||
+    lower.endsWith('.localhost') ||
+    /^127\./.test(lower) ||
+    lower === '0.0.0.0' ||
+    lower === '::1' ||
+    lower === '[::1]' ||
+    lower === '::' ||
+    lower === '[::]' ||
+    /^\[?::ffff:(?:127\.|7f)/i.test(lower)
+  );
+}
+
 function isAllowedProductionOrigin(raw: string): boolean {
   const trimmed = raw.trim();
   if (!trimmed || trimmed === '*') {
@@ -18,8 +33,7 @@ function isAllowedProductionOrigin(raw: string): boolean {
     if (url.protocol !== 'https:') {
       return false;
     }
-    const host = url.hostname.toLowerCase();
-    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+    if (isLoopbackHost(url.hostname)) {
       return false;
     }
     return true;
@@ -70,6 +84,12 @@ export const ApiEnvSchema = z
             code: z.ZodIssueCode.custom,
             path: ['GOOGLE_CALLBACK_URL'],
             message: 'GOOGLE_CALLBACK_URL must use HTTPS in production when OAuth is configured',
+          });
+        } else if (isLoopbackHost(callbackUrl.hostname.toLowerCase())) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['GOOGLE_CALLBACK_URL'],
+            message: 'GOOGLE_CALLBACK_URL must not use a loopback or localhost host in production',
           });
         }
       } catch {

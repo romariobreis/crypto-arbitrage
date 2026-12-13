@@ -17,7 +17,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    user: '999:999'
+    user: '999:1000'
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     read_only: true

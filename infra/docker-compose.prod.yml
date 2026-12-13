@@ -40,11 +40,7 @@ services:
     networks:
       - db_net
     healthcheck:
-      test:
-        [
-          'CMD-SHELL',
-          'pg_isready -U "${POSTGRES_USER:?POSTGRES_USER is required}" -d "${POSTGRES_DB:?POSTGRES_DB is required}"',
-        ]
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -52,7 +48,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    user: '999:999'
+    user: '999:1000'
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -67,7 +63,7 @@ services:
       [
         'sh',
         '-c',
-        'set -eu; pw="$$REDISCLI_AUTH"; case "$$pw" in *[!A-Za-z0-9._~-]*) echo "invalid REDISCLI_AUTH charset" >&2; exit 1;; esac; umask 077; printf "requirepass %s\nmaxmemory 192mb\nmaxmemory-policy allkeys-lru\nsave \"\"\n" "$$pw" > /tmp/redis.conf; exec redis-server /tmp/redis.conf',
+        'set -eu; pw="$$REDISCLI_AUTH"; case "$$pw" in ""|*[!A-Za-z0-9._~-]*) echo "invalid REDISCLI_AUTH charset" >&2; exit 1;; esac; umask 077; printf "requirepass %s\nmaxmemory 192mb\nmaxmemory-policy allkeys-lru\nsave \"\"\n" "$$pw" > /tmp/redis.conf; exec redis-server /tmp/redis.conf',
       ]
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
@@ -134,7 +130,7 @@ services:
     environment:
       NODE_ENV: production
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
-      INGESTION_MODE: ${INGESTION_MODE:-live}
+      INGESTION_MODE: live
     networks:
       - egress
       - redis_net

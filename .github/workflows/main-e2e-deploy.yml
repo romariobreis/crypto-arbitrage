@@ -52,8 +52,8 @@ jobs:
           for i in $(seq 1 30); do
             ENS=$(docker compose -f infra/docker-compose.e2e.yml exec -T redis redis-cli HEXISTS arb:cache:opportunities ENS-USDT:binance:okx | tr -d '[:space:]' || true)
             XRP=$(docker compose -f infra/docker-compose.e2e.yml exec -T redis redis-cli HEXISTS arb:cache:opportunities XRP-USDT:binance:okx | tr -d '[:space:]' || true)
-            HEALTH=$(curl -fsS http://localhost:8080/v1/health || true)
-            if [ "$ENS" = "1" ] && [ "$XRP" = "1" ] && [ -n "$HEALTH" ]; then
+            HEALTH=$(curl -fsS --max-time 5 http://localhost:8080/v1/health || true)
+            if [ "$ENS" = "1" ] && [ "$XRP" = "1" ] && [[ "$HEALTH" == *'"status":"ok"'* ]]; then
               echo "Opportunities cache ready (ENS-USDT:binance:okx and XRP-USDT:binance:okx present, API health OK)"
               exit 0
             fi
@@ -161,14 +161,12 @@ jobs:
               -o UserKnownHostsFile="$KNOWN_HOSTS" \
               -o GlobalKnownHostsFile=/dev/null \
               -o ConnectTimeout=15 \
+              -- \
               "${VPS_USER}@${VPS_HOST}" \
               "VPS_APP_DIR=$(printf '%q' "$VPS_APP_DIR") DEPLOY_SHA=$(printf '%q' "$DEPLOY_SHA") bash -s" <<'REMOTE_EOF'
             set -euo pipefail
             cd "$VPS_APP_DIR"
             [ ! -L .env ] && [ -f .env ] || { echo ".env missing or is a symlink"; exit 1; }
-            PREV_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
-            git fetch origin "$DEPLOY_SHA"
-            git checkout --detach "$DEPLOY_SHA"
 
             ENV_PERMS=$(stat -c '%a' .env)
             if [ "$ENV_PERMS" != "600" ] && [ "$ENV_PERMS" != "400" ]; then
@@ -182,23 +180,36 @@ jobs:
               exit 1
             fi
 
-            docker compose --env-file .env -f infra/docker-compose.prod.yml build
-            docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm api pnpm --filter @arb/database prisma:migrate:deploy
-            docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm --no-deps --user root --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --entrypoint sh web -c 'find /data /config ! -type l \( ! -user 1000 -o ! -group 1000 \) -exec chown -h 1000:1000 {} +'
-            docker compose --env-file .env -f infra/docker-compose.prod.yml up -d --remove-orphans
+            PREV_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
+            git fetch origin "$DEPLOY_SHA"
+            git checkout --detach "$DEPLOY_SHA"
+
+            rollback() {
+              docker compose --env-file .env -f infra/docker-compose.prod.yml ps </dev/null || true
+              if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$DEPLOY_SHA" ]; then
+                echo "Attempting rollback to $PREV_SHA"
+                git checkout --detach "$PREV_SHA" && docker compose --env-file .env -f infra/docker-compose.prod.yml up -d --build --remove-orphans </dev/null
+              fi
+            }
+
+            docker compose --env-file .env -f infra/docker-compose.prod.yml build </dev/null
+            docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm -T api pnpm --filter @arb/database prisma:migrate:deploy </dev/null
+            docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm -T --no-deps --user root --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --entrypoint sh web -c 'find /data /config ! -type l \( ! -user 1000 -o ! -group 1000 \) -exec chown -h 1000:1000 {} +' </dev/null
+            if ! docker compose --env-file .env -f infra/docker-compose.prod.yml up -d --remove-orphans </dev/null; then
+              echo "Deploy up -d failed"
+              rollback
+              exit 1
+            fi
 
             for i in $(seq 1 30); do
-              if curl -fsS --max-time 5 --resolve "${APP_DOMAIN}:443:127.0.0.1" "https://${APP_DOMAIN}/v1/health" | grep -q '"status":"ok"'; then
+              HEALTH=$(curl -fsS --max-time 5 --resolve "${APP_DOMAIN}:443:127.0.0.1" "https://${APP_DOMAIN}/v1/health" || true)
+              if [[ "$HEALTH" == *'"status":"ok"'* ]]; then
                 echo "Production healthcheck passed"
                 exit 0
               fi
               sleep 2
             done
             echo "Production healthcheck failed"
-            docker compose --env-file .env -f infra/docker-compose.prod.yml ps
-            if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$DEPLOY_SHA" ]; then
-              echo "Attempting rollback to $PREV_SHA"
-              git checkout --detach "$PREV_SHA" && docker compose --env-file .env -f infra/docker-compose.prod.yml up -d --remove-orphans
-            fi
+            rollback
             exit 1
           REMOTE_EOF

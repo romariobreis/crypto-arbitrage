@@ -189,7 +189,10 @@ const OpportunityRow = memo(function OpportunityRow({
         </div>
       </td>
 
-      <td className="py-3 px-3 whitespace-nowrap font-mono tabular-nums">
+      <td
+        data-testid="opportunity-prices"
+        className="py-3 px-3 whitespace-nowrap font-mono tabular-nums"
+      >
         <div className="text-[var(--accent-emerald)]">
           <span className="text-[10px] text-[var(--text-muted)] mr-1">ASK</span>
           {formatPrice(opp.buyAsk)}

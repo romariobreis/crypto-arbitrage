@@ -34,7 +34,17 @@ const MOCK_BOOK_TTL_SECONDS = 300;
 const MOCK_LEVEL_COUNT = 10;
 const MOCK_LEVEL_NOTIONAL_USD = 4_000;
 
-async function seedMockRedisState(redis: Redis): Promise<void> {
+export function assertIngestionModeAllowed(
+  mode: 'live' | 'mock',
+  nodeEnv = process.env.NODE_ENV,
+): void {
+  const normalizedEnv = (nodeEnv ?? '').trim().toLowerCase();
+  if (mode === 'mock' && normalizedEnv === 'production') {
+    throw new Error('INGESTION_MODE=mock is not allowed when NODE_ENV=production');
+  }
+}
+
+export async function seedMockRedisState(redis: Redis): Promise<void> {
   const nowMs = Date.now();
   const pipeline = redis.pipeline();
 
@@ -123,9 +133,7 @@ async function seedMockRedisState(redis: Redis): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv(IngestionEnvSchema);
-  if (env.INGESTION_MODE === 'mock' && process.env.NODE_ENV === 'production') {
-    throw new Error('INGESTION_MODE=mock is not allowed when NODE_ENV=production');
-  }
+  assertIngestionModeAllowed(env.INGESTION_MODE);
   const publisher = new RedisTickPublisherAdapter(env.REDIS_URL);
   const isMock = env.INGESTION_MODE === 'mock';
 
@@ -220,4 +228,6 @@ async function bootstrap(): Promise<void> {
   await orchestrator.start();
 }
 
-void bootstrap();
+if (!process.env.VITEST) {
+  void bootstrap();
+}

@@ -3,10 +3,10 @@ import { registerAndLogin } from '../fixtures/auth.fixture.js';
 
 const isApiResponse =
   (path: string, method: 'GET' | 'POST' | 'PATCH') =>
-  (res: { url: () => string; request: () => { method: () => string }; status: () => number }) =>
+  (res: { url: () => string; request: () => { method: () => string } }) =>
     res.url().includes(path) && res.request().method() === method;
 
-const isPreferencesPatchOk = isApiResponse('/v1/users/me/preferences', 'PATCH');
+const isPreferencesPatch = isApiResponse('/v1/users/me/preferences', 'PATCH');
 
 test.describe('Auth and user preferences persistence', () => {
   test('registers, persists session across reload, persists theme & locale in Postgres without localStorage, logs out, and logs back in', async ({
@@ -26,7 +26,7 @@ test.describe('Auth and user preferences persistence', () => {
     // Toggle dark -> light and await PATCH /v1/users/me/preferences (200)
     await expect(html).toHaveAttribute('data-theme', 'dark');
     const [themeLightRes] = await Promise.all([
-      page.waitForResponse(isPreferencesPatchOk),
+      page.waitForResponse(isPreferencesPatch),
       themeToggle.click(),
     ]);
     expect(themeLightRes.status()).toBe(200);
@@ -34,7 +34,7 @@ test.describe('Auth and user preferences persistence', () => {
 
     // Toggle pt-BR -> en and await PATCH /v1/users/me/preferences (200)
     const [localeEnRes] = await Promise.all([
-      page.waitForResponse(isPreferencesPatchOk),
+      page.waitForResponse(isPreferencesPatch),
       localeToggle.selectOption('en'),
     ]);
     expect(localeEnRes.status()).toBe(200);
@@ -58,14 +58,14 @@ test.describe('Auth and user preferences persistence', () => {
 
     // Toggle back light -> dark and en -> pt-BR
     const [themeDarkRes] = await Promise.all([
-      page.waitForResponse(isPreferencesPatchOk),
+      page.waitForResponse(isPreferencesPatch),
       themeToggle.click(),
     ]);
     expect(themeDarkRes.status()).toBe(200);
     await expect(html).toHaveAttribute('data-theme', 'dark');
 
     const [localePtRes] = await Promise.all([
-      page.waitForResponse(isPreferencesPatchOk),
+      page.waitForResponse(isPreferencesPatch),
       localeToggle.selectOption('pt-BR'),
     ]);
     expect(localePtRes.status()).toBe(200);

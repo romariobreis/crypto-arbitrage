@@ -1,11 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { registerAndLogin } from '../fixtures/auth.fixture.js';
 
-const isPreferencesPatchOk = (res: {
-  url: () => string;
-  request: () => { method: () => string };
-  status: () => number;
-}) => res.url().includes('/v1/users/me/preferences') && res.request().method() === 'PATCH';
+const isPreferencesPatch = (res: { url: () => string; request: () => { method: () => string } }) =>
+  res.url().includes('/v1/users/me/preferences') && res.request().method() === 'PATCH';
 
 test.describe('Dashboard matrix, SSE stream, and filters', () => {
   test('receives live SSE opportunities, toggles routes with Postgres persistence, and filters table', async ({
@@ -34,7 +31,7 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     await expect(cell).toBeVisible();
 
     const [disablePrefsRes] = await Promise.all([
-      page.waitForResponse(isPreferencesPatchOk),
+      page.waitForResponse(isPreferencesPatch),
       cell.click(),
     ]);
     expect(disablePrefsRes.status()).toBe(200);
@@ -52,7 +49,7 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     await page.getByTestId('matrix-collapse-toggle').click();
 
     const [clearPrefsRes] = await Promise.all([
-      page.waitForResponse(isPreferencesPatchOk),
+      page.waitForResponse(isPreferencesPatch),
       page.getByTestId('matrix-clear').click(),
     ]);
     expect(clearPrefsRes.status()).toBe(200);
@@ -60,7 +57,7 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     await expect(page.locator('tr[data-testid^="opportunity-row-"]')).toHaveCount(0);
 
     const [selectAllPrefsRes] = await Promise.all([
-      page.waitForResponse(isPreferencesPatchOk),
+      page.waitForResponse(isPreferencesPatch),
       page.getByTestId('matrix-select-all').click(),
     ]);
     expect(selectAllPrefsRes.status()).toBe(200);
@@ -90,7 +87,7 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
 
     // Filter 3: Favoritos (favorite ENS-USDT, filter only favorites, inclusion + exclusion, toggle off)
     const [favPrefsRes] = await Promise.all([
-      page.waitForResponse(isPreferencesPatchOk),
+      page.waitForResponse(isPreferencesPatch),
       page
         .getByRole('button', { name: /Favoritar ENS-USDT|Favorite ENS-USDT/i })
         .first()
@@ -119,9 +116,13 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     await expect(spreadPreset2).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('tr[data-pair="BTC-USDT"]').first()).toBeVisible();
 
-    // Verify live incremental SSE delivery: ENS-USDT row updates without reload
-    const ensRowLive = page.locator('tr[data-pair="ENS-USDT"]').first();
-    const initialEnsText = (await ensRowLive.textContent()) ?? '';
-    await expect(ensRowLive).not.toHaveText(initialEnsText, { timeout: 15_000 });
+    // Verify live incremental SSE delivery on prices cell (immune to RelativeAge timer)
+    const pricesCell = page
+      .locator('tr[data-pair="ENS-USDT"]')
+      .first()
+      .getByTestId('opportunity-prices');
+    await expect(pricesCell).toContainText('$');
+    const initialPrices = (await pricesCell.textContent()) ?? '';
+    await expect(pricesCell).not.toHaveText(initialPrices, { timeout: 15_000 });
   });
 });
