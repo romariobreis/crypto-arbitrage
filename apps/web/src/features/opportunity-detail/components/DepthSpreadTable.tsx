@@ -11,6 +11,7 @@ export function DepthSpreadTable({ depth }: DepthSpreadTableProps) {
 
   return (
     <section
+      data-testid="depth-spread-table"
       aria-label={t('detail.depth.title')}
       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
     >

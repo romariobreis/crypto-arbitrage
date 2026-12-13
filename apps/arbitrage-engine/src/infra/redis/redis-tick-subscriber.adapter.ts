@@ -28,6 +28,12 @@ export class RedisTickSubscriberAdapter {
 
   async stop(): Promise<void> {
     this.subscriber.off('message', this.messageHandler);
-    await this.subscriber.unsubscribe(REDIS_CHANNELS.TICK_UPDATES);
+    if (this.subscriber.status === 'ready') {
+      try {
+        await this.subscriber.unsubscribe(REDIS_CHANNELS.TICK_UPDATES);
+      } catch {
+        // Ignore unsubscribe failures during shutdown when Redis is already closing
+      }
+    }
   }
 }

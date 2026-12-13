@@ -21,6 +21,7 @@ export function CompatibleNetworksCard({
 
   return (
     <section
+      data-testid="compatible-networks-card"
       aria-label={t('detail.networks.title')}
       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
     >

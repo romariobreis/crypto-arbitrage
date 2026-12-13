@@ -1,0 +1,261 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+x-hardening: &default-hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=64m
+  pids_limit: 256
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+    pids_limit: 256
+    mem_limit: ${MEM_LIMIT_POSTGRES:-512m}
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    networks:
+      - db_net
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    user: '999:1000'
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    pids_limit: 256
+    mem_limit: ${MEM_LIMIT_REDIS:-256m}
+    logging: *default-logging
+    command:
+      [
+        'sh',
+        '-c',
+        'set -eu; pw="$$REDISCLI_AUTH"; case "$$pw" in ""|*[!A-Za-z0-9._~-]*) echo "invalid REDISCLI_AUTH charset" >&2; exit 1;; esac; umask 077; printf "requirepass %s\nmaxmemory 192mb\nmaxmemory-policy allkeys-lru\nsave \"\"\n" "$$pw" > /tmp/redis.conf; exec redis-server /tmp/redis.conf',
+      ]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    volumes:
+      - redis_prod_data:/data
+    networks:
+      - redis_net
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    <<: *default-hardening
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_API:-512m}
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET is required}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-https://${APP_DOMAIN:?APP_DOMAIN is required}/v1/auth/google/callback}
+      CORS_ORIGINS: ${CORS_ORIGINS:-https://${APP_DOMAIN:?APP_DOMAIN is required}}
+      FRONTEND_URL: ${FRONTEND_URL:-https://${APP_DOMAIN:?APP_DOMAIN is required}}
+      REFERENCE_NOTIONAL_USD: ${REFERENCE_NOTIONAL_USD:-1000}
+      DEFAULT_TAKER_RATE: ${DEFAULT_TAKER_RATE:-0.001}
+      DEFAULT_WITHDRAWAL_USD: ${DEFAULT_WITHDRAWAL_USD:-5.0}
+    networks:
+      - edge
+      - egress
+      - redis_net
+      - db_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://localhost:3000/v1/health']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  ingestion:
+    <<: *default-hardening
+    build:
+      context: ..
+      dockerfile: infra/docker/worker.Dockerfile
+      args:
+        APP_NAME: ingestion
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_INGESTION:-384m}
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
+      INGESTION_MODE: live
+    networks:
+      - egress
+      - redis_net
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  metadata:
+    <<: *default-hardening
+    build:
+      context: ..
+      dockerfile: infra/docker/worker.Dockerfile
+      args:
+        APP_NAME: metadata
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_METADATA:-384m}
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
+      BINANCE_API_KEY: ${BINANCE_API_KEY:-}
+      BINANCE_API_SECRET: ${BINANCE_API_SECRET:-}
+      OKX_API_KEY: ${OKX_API_KEY:-}
+      OKX_API_SECRET: ${OKX_API_SECRET:-}
+      OKX_PASSPHRASE: ${OKX_PASSPHRASE:-}
+      BYBIT_API_KEY: ${BYBIT_API_KEY:-}
+      BYBIT_API_SECRET: ${BYBIT_API_SECRET:-}
+      GATEIO_API_KEY: ${GATEIO_API_KEY:-}
+      GATEIO_API_SECRET: ${GATEIO_API_SECRET:-}
+      COINBASE_API_KEY: ${COINBASE_API_KEY:-}
+      COINBASE_API_SECRET: ${COINBASE_API_SECRET:-}
+      BITGET_API_KEY: ${BITGET_API_KEY:-}
+      BITGET_API_SECRET: ${BITGET_API_SECRET:-}
+      BITGET_PASSPHRASE: ${BITGET_PASSPHRASE:-}
+      KRAKEN_API_KEY: ${KRAKEN_API_KEY:-}
+      KRAKEN_API_SECRET: ${KRAKEN_API_SECRET:-}
+      KUCOIN_API_KEY: ${KUCOIN_API_KEY:-}
+      KUCOIN_API_SECRET: ${KUCOIN_API_SECRET:-}
+      KUCOIN_PASSPHRASE: ${KUCOIN_PASSPHRASE:-}
+      MEXC_API_KEY: ${MEXC_API_KEY:-}
+      MEXC_API_SECRET: ${MEXC_API_SECRET:-}
+      CRYPTOCOM_API_KEY: ${CRYPTOCOM_API_KEY:-}
+      CRYPTOCOM_API_SECRET: ${CRYPTOCOM_API_SECRET:-}
+    networks:
+      - egress
+      - redis_net
+      - db_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  arbitrage-engine:
+    <<: *default-hardening
+    build:
+      context: ..
+      dockerfile: infra/docker/worker.Dockerfile
+      args:
+        APP_NAME: arbitrage-engine
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_ENGINE:-384m}
+    logging: *default-logging
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
+      DEPTH_BANDS_USD: ${DEPTH_BANDS_USD:-1000,5000,10000}
+      DEPTH_TOP_N: ${DEPTH_TOP_N:-5}
+      DEPTH_ENABLED: ${DEPTH_ENABLED:-true}
+      DEPTH_ENRICH_TIMEOUT_MS: ${DEPTH_ENRICH_TIMEOUT_MS:-1500}
+      REFERENCE_NOTIONAL_USD: ${REFERENCE_NOTIONAL_USD:-1000}
+      DEFAULT_TAKER_RATE: ${DEFAULT_TAKER_RATE:-0.001}
+      DEFAULT_WITHDRAWAL_USD: ${DEFAULT_WITHDRAWAL_USD:-5.0}
+      ENABLE_SNAPSHOT_PERSISTENCE: ${ENABLE_SNAPSHOT_PERSISTENCE:-false}
+    networks:
+      - egress
+      - redis_net
+      - db_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    <<: *default-hardening
+    build:
+      context: ..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        VITE_API_BASE_URL: ''
+    restart: unless-stopped
+    mem_limit: ${MEM_LIMIT_WEB:-128m}
+    logging: *default-logging
+    ports:
+      - '80:8080'
+      - '443:8443'
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN is required}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - edge
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q --spider http://127.0.0.1:2019/config/ || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_prod_data:
+  redis_prod_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge:
+  egress:
+  redis_net:
+    internal: true
+  db_net:
+    internal: true

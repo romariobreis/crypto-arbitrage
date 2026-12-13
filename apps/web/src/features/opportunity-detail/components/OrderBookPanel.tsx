@@ -31,6 +31,7 @@ export function OrderBookPanel({
 
   return (
     <section
+      data-testid="orderbook-panel"
       aria-label={t('detail.orderbook.title')}
       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4"
     >
