@@ -62,6 +62,24 @@ export const ApiEnvSchema = z
         message: 'JWT_REFRESH_SECRET must not use a placeholder or test prefix in production',
       });
     }
+    if (data.GOOGLE_CLIENT_ID && data.GOOGLE_CLIENT_SECRET) {
+      try {
+        const callbackUrl = new URL(data.GOOGLE_CALLBACK_URL);
+        if (callbackUrl.protocol !== 'https:') {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['GOOGLE_CALLBACK_URL'],
+            message: 'GOOGLE_CALLBACK_URL must use HTTPS in production when OAuth is configured',
+          });
+        }
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['GOOGLE_CALLBACK_URL'],
+          message: 'GOOGLE_CALLBACK_URL must be a valid URL in production when OAuth is configured',
+        });
+      }
+    }
     const corsOrigins = data.CORS_ORIGINS.split(',')
       .map((origin) => origin.trim())
       .filter((origin) => origin.length > 0);

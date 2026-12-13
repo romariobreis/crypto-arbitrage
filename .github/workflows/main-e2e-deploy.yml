@@ -17,6 +17,9 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 25
+    concurrency:
+      group: e2e-${{ github.ref }}
+      cancel-in-progress: true
 
     steps:
       - name: Checkout repository
@@ -47,9 +50,11 @@ jobs:
       - name: Wait for arbitrage opportunities cache
         run: |
           for i in $(seq 1 30); do
-            COUNT=$(docker compose -f infra/docker-compose.e2e.yml exec -T redis redis-cli HLEN arb:cache:opportunities | tr -d '[:space:]')
-            if [ -n "$COUNT" ] && [ "$COUNT" -gt 0 ] 2>/dev/null; then
-              echo "Opportunities cache populated ($COUNT entries)"
+            ENS=$(docker compose -f infra/docker-compose.e2e.yml exec -T redis redis-cli HEXISTS arb:cache:opportunities ENS-USDT:binance:okx | tr -d '[:space:]' || true)
+            XRP=$(docker compose -f infra/docker-compose.e2e.yml exec -T redis redis-cli HEXISTS arb:cache:opportunities XRP-USDT:binance:okx | tr -d '[:space:]' || true)
+            HEALTH=$(curl -fsS http://localhost:8080/v1/health || true)
+            if [ "$ENS" = "1" ] && [ "$XRP" = "1" ] && [ -n "$HEALTH" ]; then
+              echo "Opportunities cache ready (ENS-USDT:binance:okx and XRP-USDT:binance:okx present, API health OK)"
               exit 0
             fi
             sleep 1
@@ -131,23 +136,37 @@ jobs:
           eval "$(ssh-agent -s)" >/dev/null
           printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' | ssh-add -
 
-          ssh-keyscan -H "$VPS_HOST" > "$KNOWN_HOSTS" 2>/dev/null
-          if [ ! -s "$KNOWN_HOSTS" ]; then
+          RAW_SCAN=$(ssh-keyscan -H -- "$VPS_HOST" 2>/dev/null)
+          if [ -z "$RAW_SCAN" ]; then
             echo "Failed to fetch SSH host key for $VPS_HOST"
             exit 1
           fi
-          if ! ssh-keygen -lf "$KNOWN_HOSTS" | awk '{print $2}' | grep -Fxq "$VPS_SSH_FINGERPRINT"; then
-            echo "SSH host key fingerprint verification failed for $VPS_HOST"
+          MATCHED=0
+          : > "$KNOWN_HOSTS"
+          while IFS= read -r line; do
+            [ -z "$line" ] && continue
+            fp=$(printf '%s\n' "$line" | ssh-keygen -E sha256 -lf - | awk '{print $2}')
+            if [ "$fp" = "$VPS_SSH_FINGERPRINT" ]; then
+              printf '%s\n' "$line" >> "$KNOWN_HOSTS"
+              MATCHED=$((MATCHED + 1))
+            fi
+          done <<< "$RAW_SCAN"
+          if [ "$MATCHED" -ne 1 ]; then
+            echo "SSH host key fingerprint verification failed for $VPS_HOST (matched $MATCHED)"
             exit 1
           fi
 
           ssh -o BatchMode=yes \
               -o StrictHostKeyChecking=yes \
               -o UserKnownHostsFile="$KNOWN_HOSTS" \
+              -o GlobalKnownHostsFile=/dev/null \
+              -o ConnectTimeout=15 \
               "${VPS_USER}@${VPS_HOST}" \
               "VPS_APP_DIR=$(printf '%q' "$VPS_APP_DIR") DEPLOY_SHA=$(printf '%q' "$DEPLOY_SHA") bash -s" <<'REMOTE_EOF'
             set -euo pipefail
             cd "$VPS_APP_DIR"
+            [ ! -L .env ] && [ -f .env ] || { echo ".env missing or is a symlink"; exit 1; }
+            PREV_SHA=$(git rev-parse HEAD 2>/dev/null || echo "")
             git fetch origin "$DEPLOY_SHA"
             git checkout --detach "$DEPLOY_SHA"
 
@@ -165,16 +184,21 @@ jobs:
 
             docker compose --env-file .env -f infra/docker-compose.prod.yml build
             docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm api pnpm --filter @arb/database prisma:migrate:deploy
-            docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm --user root --entrypoint sh web -c "chown -R 1000:1000 /data /config"
+            docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm --no-deps --user root --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --entrypoint sh web -c 'find /data /config ! -type l \( ! -user 1000 -o ! -group 1000 \) -exec chown -h 1000:1000 {} +'
             docker compose --env-file .env -f infra/docker-compose.prod.yml up -d --remove-orphans
 
             for i in $(seq 1 30); do
-              if curl -fsS --resolve "${APP_DOMAIN}:443:127.0.0.1" "https://${APP_DOMAIN}/v1/health" | grep -q '"status":"ok"'; then
+              if curl -fsS --max-time 5 --resolve "${APP_DOMAIN}:443:127.0.0.1" "https://${APP_DOMAIN}/v1/health" | grep -q '"status":"ok"'; then
                 echo "Production healthcheck passed"
                 exit 0
               fi
               sleep 2
             done
             echo "Production healthcheck failed"
+            docker compose --env-file .env -f infra/docker-compose.prod.yml ps
+            if [ -n "$PREV_SHA" ] && [ "$PREV_SHA" != "$DEPLOY_SHA" ]; then
+              echo "Attempting rollback to $PREV_SHA"
+              git checkout --detach "$PREV_SHA" && docker compose --env-file .env -f infra/docker-compose.prod.yml up -d --remove-orphans
+            fi
             exit 1
           REMOTE_EOF

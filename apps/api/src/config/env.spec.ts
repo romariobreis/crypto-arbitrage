@@ -99,4 +99,133 @@ describe('ApiEnvSchema', () => {
       expect(result.success).toBe(false);
     },
   );
+
+  it('accepts GOOGLE_CALLBACK_URL with HTTPS in production when OAuth is configured', () => {
+    const result = ApiEnvSchema.safeParse({
+      ...BASE_ENV,
+      NODE_ENV: 'production',
+      GOOGLE_CLIENT_ID: 'test-client-id',
+      GOOGLE_CLIENT_SECRET: 'test-client-secret',
+      GOOGLE_CALLBACK_URL: 'https://app.example.com/v1/auth/google/callback',
+      CORS_ORIGINS: 'https://app.example.com',
+      FRONTEND_URL: 'https://app.example.com',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects GOOGLE_CALLBACK_URL without HTTPS in production when OAuth is configured', () => {
+    const result = ApiEnvSchema.safeParse({
+      ...BASE_ENV,
+      NODE_ENV: 'production',
+      GOOGLE_CLIENT_ID: 'test-client-id',
+      GOOGLE_CLIENT_SECRET: 'test-client-secret',
+      GOOGLE_CALLBACK_URL: 'http://localhost:3000/v1/auth/google/callback',
+      CORS_ORIGINS: 'https://app.example.com',
+      FRONTEND_URL: 'https://app.example.com',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.find((i) => i.path[0] === 'GOOGLE_CALLBACK_URL')).toBeDefined();
+    }
+  });
+
+  it('rejects malformed GOOGLE_CALLBACK_URL in production when OAuth is configured', () => {
+    const result = ApiEnvSchema.safeParse({
+      ...BASE_ENV,
+      NODE_ENV: 'production',
+      GOOGLE_CLIENT_ID: 'test-client-id',
+      GOOGLE_CLIENT_SECRET: 'test-client-secret',
+      GOOGLE_CALLBACK_URL: 'not-a-valid-url',
+      CORS_ORIGINS: 'https://app.example.com',
+      FRONTEND_URL: 'https://app.example.com',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.find((i) => i.path[0] === 'GOOGLE_CALLBACK_URL')).toBeDefined();
+    }
+  });
+
+  it('rejects IPv6 loopback URL in CORS_ORIGINS in production', () => {
+    const result = ApiEnvSchema.safeParse({
+      ...BASE_ENV,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://[::1]:5173',
+      FRONTEND_URL: 'https://app.example.com',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.find((i) => i.path[0] === 'CORS_ORIGINS')).toBeDefined();
+    }
+  });
+
+  it('accepts non-loopback IPv6 HTTPS URL in CORS_ORIGINS in production', () => {
+    const result = ApiEnvSchema.safeParse({
+      ...BASE_ENV,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://[2001:db8::1]:5173',
+      FRONTEND_URL: 'https://app.example.com',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects malformed URL in CORS_ORIGINS in production', () => {
+    const result = ApiEnvSchema.safeParse({
+      ...BASE_ENV,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'not-a-valid-url',
+      FRONTEND_URL: 'https://app.example.com',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.find((i) => i.path[0] === 'CORS_ORIGINS')).toBeDefined();
+    }
+  });
+
+  it('rejects CORS_ORIGINS with empty string after trimming', () => {
+    const result = ApiEnvSchema.safeParse({
+      ...BASE_ENV,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: '   ,  ,',
+      FRONTEND_URL: 'https://app.example.com',
+    });
+
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.find((i) => i.path[0] === 'CORS_ORIGINS')).toBeDefined();
+    }
+  });
+
+  it('does not validate GOOGLE_CALLBACK_URL HTTPS in non-production environments', () => {
+    const result = ApiEnvSchema.safeParse({
+      ...BASE_ENV,
+      NODE_ENV: 'development',
+      GOOGLE_CLIENT_ID: 'test-client-id',
+      GOOGLE_CLIENT_SECRET: 'test-client-secret',
+      GOOGLE_CALLBACK_URL: 'http://localhost:3000/v1/auth/google/callback',
+      CORS_ORIGINS: 'http://localhost:5173',
+      FRONTEND_URL: 'http://localhost:5173',
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('does not validate GOOGLE_CALLBACK_URL when OAuth is not configured', () => {
+    const result = ApiEnvSchema.safeParse({
+      ...BASE_ENV,
+      NODE_ENV: 'production',
+      GOOGLE_CLIENT_ID: '',
+      GOOGLE_CLIENT_SECRET: '',
+      GOOGLE_CALLBACK_URL: 'http://localhost:3000/v1/auth/google/callback',
+      CORS_ORIGINS: 'https://app.example.com',
+      FRONTEND_URL: 'https://app.example.com',
+    });
+
+    expect(result.success).toBe(true);
+  });
 });

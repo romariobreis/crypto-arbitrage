@@ -2,11 +2,11 @@ import { expect, test } from '@playwright/test';
 import { registerAndLogin } from '../fixtures/auth.fixture.js';
 
 const isApiResponse =
-  (path: string, method: 'GET' | 'POST' | 'PATCH', status: number) =>
+  (path: string, method: 'GET' | 'POST' | 'PATCH') =>
   (res: { url: () => string; request: () => { method: () => string }; status: () => number }) =>
-    res.url().includes(path) && res.request().method() === method && res.status() === status;
+    res.url().includes(path) && res.request().method() === method;
 
-const isPreferencesPatchOk = isApiResponse('/v1/users/me/preferences', 'PATCH', 200);
+const isPreferencesPatchOk = isApiResponse('/v1/users/me/preferences', 'PATCH');
 
 test.describe('Auth and user preferences persistence', () => {
   test('registers, persists session across reload, persists theme & locale in Postgres without localStorage, logs out, and logs back in', async ({
@@ -45,7 +45,7 @@ test.describe('Auth and user preferences persistence', () => {
     await page.evaluate(() => window.localStorage.clear());
 
     const [prefsGetRes] = await Promise.all([
-      page.waitForResponse(isApiResponse('/v1/users/me/preferences', 'GET', 200)),
+      page.waitForResponse(isApiResponse('/v1/users/me/preferences', 'GET')),
       page.reload(),
     ]);
     expect(prefsGetRes.status()).toBe(200);
@@ -74,7 +74,7 @@ test.describe('Auth and user preferences persistence', () => {
 
     // Logout -> await POST /v1/auth/logout (204), redirected to /login, navigating to / redirects back to /login
     const [logoutRes] = await Promise.all([
-      page.waitForResponse(isApiResponse('/v1/auth/logout', 'POST', 204)),
+      page.waitForResponse(isApiResponse('/v1/auth/logout', 'POST')),
       page.getByTestId('logout-button').click(),
     ]);
     expect(logoutRes.status()).toBe(204);
@@ -89,7 +89,7 @@ test.describe('Auth and user preferences persistence', () => {
     await page.getByTestId('login-email').fill(user.email);
     await page.getByTestId('login-password').fill(user.password);
     const [loginRes] = await Promise.all([
-      page.waitForResponse(isApiResponse('/v1/auth/login', 'POST', 200)),
+      page.waitForResponse(isApiResponse('/v1/auth/login', 'POST')),
       page.getByTestId('login-submit').click(),
     ]);
     expect(loginRes.status()).toBe(200);

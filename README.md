@@ -42,7 +42,7 @@ docker compose -f infra/docker-compose.e2e.yml down -v
 
 ## Production Deployment
 
-1. Configure `.env` on the target host with strong `JWT_SECRET`, `JWT_REFRESH_SECRET`, URL-safe (`[A-Za-z0-9._~-]`) `POSTGRES_PASSWORD` and `REDIS_PASSWORD`, `APP_DOMAIN`, `FRONTEND_URL`, `CORS_ORIGINS`, and `GOOGLE_CALLBACK_URL` (e.g. `https://<APP_DOMAIN>/v1/auth/google/callback`).
+1. Configure `.env` (with `chmod 600 .env`) on the target host with strong `JWT_SECRET`, `JWT_REFRESH_SECRET`, URL-safe (`[A-Za-z0-9._~-]`) `POSTGRES_PASSWORD` and `REDIS_PASSWORD`, `APP_DOMAIN`, `FRONTEND_URL`, `CORS_ORIGINS`, and `GOOGLE_CALLBACK_URL` (e.g. `https://<APP_DOMAIN>/v1/auth/google/callback`).
 2. Build, migrate, and start the production stack:
    ```bash
    docker compose --env-file .env -f infra/docker-compose.prod.yml build
@@ -62,4 +62,4 @@ Required GitHub Repository Variable & Secrets for VPS deployment:
 - `VPS_USER`: SSH username
 - `VPS_SSH_KEY`: Private SSH key with access to `VPS_USER@VPS_HOST`
 - `VPS_APP_DIR`: Absolute path to the cloned repository on the VPS
-- `VPS_SSH_FINGERPRINT`: Expected SSH host key fingerprint for `VPS_HOST`
+- `VPS_SSH_FINGERPRINT`: Expected SSH host key fingerprint for `VPS_HOST` in `SHA256:...` format

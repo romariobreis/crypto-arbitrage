@@ -111,17 +111,21 @@ async function seedMockRedisState(redis: Redis): Promise<void> {
   });
 
   const results = await pipeline.exec();
-  if (results) {
-    for (const [err] of results) {
-      if (err) {
-        throw err;
-      }
+  if (results === null) {
+    throw new Error('Mock seed pipeline.exec() returned null (connection lost)');
+  }
+  for (const [err] of results) {
+    if (err) {
+      throw err;
     }
   }
 }
 
 async function bootstrap(): Promise<void> {
   const env = loadEnv(IngestionEnvSchema);
+  if (env.INGESTION_MODE === 'mock' && process.env.NODE_ENV === 'production') {
+    throw new Error('INGESTION_MODE=mock is not allowed when NODE_ENV=production');
+  }
   const publisher = new RedisTickPublisherAdapter(env.REDIS_URL);
   const isMock = env.INGESTION_MODE === 'mock';
 
@@ -169,24 +173,34 @@ async function bootstrap(): Promise<void> {
     },
   });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     consoleLogger.info('Shutting down ingestion service', { signal });
     if (mockSeedTimer) {
       clearInterval(mockSeedTimer);
     }
-    await orchestrator.stop();
     try {
-      await publisher.close();
+      await orchestrator.stop();
     } catch (err) {
-      consoleLogger.warn('Failed to close tick publisher cleanly', {
+      consoleLogger.warn('Failed to stop orchestrator cleanly', {
         error: (err as Error).message,
       });
     }
     if (mockSeedRedis) {
-      if (mockSeedRedis.status === 'ready') {
-        await mockSeedRedis.quit();
-      } else {
-        mockSeedRedis.disconnect();
+      try {
+        if (mockSeedRedis.status === 'ready') {
+          await mockSeedRedis.quit();
+        } else {
+          mockSeedRedis.disconnect();
+        }
+      } catch (err) {
+        consoleLogger.warn('Failed to close mock seed Redis cleanly', {
+          error: (err as Error).message,
+        });
       }
     }
     process.exit(0);

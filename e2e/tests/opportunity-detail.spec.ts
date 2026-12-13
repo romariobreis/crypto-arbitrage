@@ -27,11 +27,7 @@ const isSimulateWithAmountOk =
     request: () => { method: () => string; postDataJSON: () => unknown };
     status: () => number;
   }) => {
-    if (
-      !res.url().includes('/v1/calculator/simulate') ||
-      res.request().method() !== 'POST' ||
-      res.status() !== 200
-    ) {
+    if (!res.url().includes('/v1/calculator/simulate') || res.request().method() !== 'POST') {
       return false;
     }
     const body = res.request().postDataJSON() as { investmentUsd?: number } | null;
@@ -100,7 +96,8 @@ test.describe('Opportunity detail page', () => {
     await expect(depthTable).toContainText('$1k');
     await expect(depthTable).toContainText('$5k');
     await expect(depthTable).toContainText('$10k');
-    await expect(depthTable).toContainText(/Liquidez suficiente|Sufficient liquidity/);
+    const liquidityRows = depthTable.locator('text=/Liquidez suficiente|Sufficient liquidity/i');
+    await expect(liquidityRows).toHaveCount(3);
 
     // Verify Order Book panel displays both buy asks and sell bids legs with $ prices
     const orderbookPanel = page.getByTestId('orderbook-panel');

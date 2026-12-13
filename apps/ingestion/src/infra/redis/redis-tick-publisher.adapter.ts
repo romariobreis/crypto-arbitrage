@@ -71,7 +71,11 @@ export class RedisTickPublisherAdapter implements TickPublisherPort, HealthRepor
 
   async close(): Promise<void> {
     if (this.ownsConnection) {
-      await this.redis.quit();
+      if (this.redis.status === 'ready') {
+        await this.redis.quit();
+      } else {
+        this.redis.disconnect();
+      }
     }
   }
 }

@@ -22,6 +22,12 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
     pids_limit: 256
     mem_limit: ${MEM_LIMIT_POSTGRES:-512m}
     logging: *default-logging
@@ -46,6 +52,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    user: '999:999'
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -60,10 +67,9 @@ services:
       [
         'sh',
         '-c',
-        'umask 077 && printf "requirepass %s\nmaxmemory 192mb\nmaxmemory-policy allkeys-lru\nsave \"\"\n" "$$REDIS_PASSWORD" > /tmp/redis.conf && exec redis-server /tmp/redis.conf',
+        'set -eu; pw="$$REDISCLI_AUTH"; case "$$pw" in *[!A-Za-z0-9._~-]*) echo "invalid REDISCLI_AUTH charset" >&2; exit 1;; esac; umask 077; printf "requirepass %s\nmaxmemory 192mb\nmaxmemory-policy allkeys-lru\nsave \"\"\n" "$$pw" > /tmp/redis.conf; exec redis-server /tmp/redis.conf',
       ]
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
       REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     volumes:
       - redis_prod_data:/data

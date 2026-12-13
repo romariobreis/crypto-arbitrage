@@ -5,10 +5,7 @@ const isPreferencesPatchOk = (res: {
   url: () => string;
   request: () => { method: () => string };
   status: () => number;
-}) =>
-  res.url().includes('/v1/users/me/preferences') &&
-  res.request().method() === 'PATCH' &&
-  res.status() === 200;
+}) => res.url().includes('/v1/users/me/preferences') && res.request().method() === 'PATCH';
 
 test.describe('Dashboard matrix, SSE stream, and filters', () => {
   test('receives live SSE opportunities, toggles routes with Postgres persistence, and filters table', async ({
@@ -121,5 +118,10 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     await expect(onlyFavsBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(spreadPreset2).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('tr[data-pair="BTC-USDT"]').first()).toBeVisible();
+
+    // Verify live incremental SSE delivery: ENS-USDT row updates without reload
+    const ensRowLive = page.locator('tr[data-pair="ENS-USDT"]').first();
+    const initialEnsText = (await ensRowLive.textContent()) ?? '';
+    await expect(ensRowLive).not.toHaveText(initialEnsText, { timeout: 15_000 });
   });
 });

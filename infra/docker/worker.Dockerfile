@@ -30,7 +30,8 @@ RUN pnpm --filter @arb/domain build \
   && pnpm --filter "@arb/${APP_NAME}" build \
   && pnpm --filter "@arb/${APP_NAME}" --prod deploy /deployed \
   && PRISMA_GEN_DIR=$(find /app/node_modules/.pnpm -maxdepth 4 -type d -name ".prisma" | head -n1) \
-  && if [ -n "$PRISMA_GEN_DIR" ]; then for target in $(find /deployed/node_modules/.pnpm -maxdepth 2 -type d -name "@prisma+client@*"); do rm -rf "$target/node_modules/.prisma" && cp -r "$PRISMA_GEN_DIR" "$target/node_modules/.prisma"; done; fi
+  && TARGETS=$(find /deployed/node_modules/.pnpm -maxdepth 2 -type d -name "@prisma+client@*") \
+  && if [ -n "$TARGETS" ]; then test -n "$PRISMA_GEN_DIR" && for target in $TARGETS; do rm -rf "$target/node_modules/.prisma" && cp -r "$PRISMA_GEN_DIR" "$target/node_modules/.prisma"; done; fi
 
 FROM node:22-alpine AS runtime
 RUN apk add --no-cache openssl libc6-compat
