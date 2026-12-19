@@ -23,6 +23,7 @@ export class EvaluatePairOpportunitiesUseCase {
   private readonly maxWaitMs: number;
   private readonly onError: (pair: string, error: unknown) => void;
   private stopped = false;
+  private sweeping = false;
 
   constructor(
     private readonly marketReader: MarketStateReaderPort,
@@ -106,8 +107,8 @@ export class EvaluatePairOpportunitiesUseCase {
     this.pairVersion.set(pair, version);
 
     if (candidates.length === 0) {
-      this.latestOpportunitiesByPair.delete(pair);
       await this.publisher.publishPairOpportunities(pair, []);
+      this.latestOpportunitiesByPair.delete(pair);
       return [];
     }
 
@@ -134,8 +135,8 @@ export class EvaluatePairOpportunitiesUseCase {
     });
 
     // Hot path: publish immediately without blocking on HTTP order book calls (< 250ms budget)
-    this.latestOpportunitiesByPair.set(pair, baseOpportunities);
     await this.publisher.publishPairOpportunities(pair, baseOpportunities);
+    this.latestOpportunitiesByPair.set(pair, baseOpportunities);
 
     // Async depth enrichment (fire-and-forget, version-guarded)
     void this.enrichAndRepublish(pair, version, baseOpportunities);
@@ -159,8 +160,8 @@ export class EvaluatePairOpportunitiesUseCase {
         return;
       }
 
-      this.latestOpportunitiesByPair.set(pair, enriched);
       await this.publisher.publishPairOpportunities(pair, enriched);
+      this.latestOpportunitiesByPair.set(pair, enriched);
     } catch (err) {
       this.onError(pair, err);
     }
@@ -172,6 +173,48 @@ export class EvaluatePairOpportunitiesUseCase {
       all.push(...list);
     }
     return all;
+  }
+
+  private isPairStale(
+    opps: OpportunityEvent[] | undefined,
+    nowMs: number,
+    maxAgeMs: number,
+  ): boolean {
+    return (
+      opps !== undefined &&
+      opps.length > 0 &&
+      opps.every((opp) => !Number.isFinite(opp.updatedAtMs) || nowMs - opp.updatedAtMs > maxAgeMs)
+    );
+  }
+
+  async sweepStalePairs(maxAgeMs = 45_000): Promise<number> {
+    if (this.stopped || this.sweeping) return 0;
+
+    this.sweeping = true;
+    try {
+      const nowMs = this.config.nowMs();
+      const stalePairs: string[] = [];
+
+      for (const [pair, opps] of this.latestOpportunitiesByPair.entries()) {
+        if (this.isPairStale(opps, nowMs, maxAgeMs)) {
+          stalePairs.push(pair);
+        }
+      }
+
+      let sweptCount = 0;
+      for (const pair of stalePairs) {
+        if (this.stopped) break;
+        if (!this.isPairStale(this.latestOpportunitiesByPair.get(pair), nowMs, maxAgeMs)) {
+          continue;
+        }
+        await this.evaluatePairNow(pair);
+        sweptCount += 1;
+      }
+
+      return sweptCount;
+    } finally {
+      this.sweeping = false;
+    }
   }
 
   stop(): void {

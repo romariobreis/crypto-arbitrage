@@ -5,7 +5,9 @@ import {
   CCXT_EXCHANGE_MAP,
   CcxtMetadataAdapter,
   type CcxtCurrencyEntry,
+  type CcxtDepositWithdrawFeeEntry,
   readExchangeCredentials,
+  sanitizeErrorMessage,
 } from './ccxt-metadata.adapter.js';
 import {
   ConservativeFallbackTable,
@@ -579,6 +581,598 @@ describe('CcxtMetadataAdapter', () => {
     expect(snapshots[0]?.coin).toBe('SOL');
     expect(snapshots[0]?.networks[0]?.withdrawEnabled).toBe(false);
     expect(snapshots[0]?.estimated).toBe(false);
+  });
+
+  it('fetches and merges per-network withdraw fees via fetchDepositWithdrawFees when fetchCurrencies omits them', async () => {
+    const fetchDepositWithdrawFees = vi.fn(async () => ({
+      USDT: {
+        withdraw: { fee: 5 },
+        networks: {
+          TRX: { withdraw: { fee: 1.2, percentage: false } },
+          ERC20: { withdraw: { fee: 3.5, percentage: false } },
+        },
+      },
+      SOL: {
+        withdraw: { fee: 0.015 },
+      },
+    }));
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { GATEIO_API_KEY: 'gate-k', GATEIO_API_SECRET: 'gate-s' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: { id: 'TRX', network: 'TRX', active: true, deposit: true, withdraw: true },
+              ETH: { id: 'ETH', network: 'ETH', active: true, deposit: true, withdraw: true },
+            },
+          },
+          SOL: {
+            code: 'SOL',
+            active: true,
+            deposit: true,
+            withdraw: true,
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({
+          'BTC/USDT': { taker: 0.002, maker: 0.002 },
+        })),
+        fetchDepositWithdrawFees,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('gateio');
+
+    expect(fetchDepositWithdrawFees).toHaveBeenCalledTimes(1);
+    const usdt = snapshots.find((s) => s.coin === 'USDT');
+    const sol = snapshots.find((s) => s.coin === 'SOL');
+    expect(usdt?.estimated).toBe(false);
+    expect(usdt?.networks.find((n) => n.network === 'TRC20')?.withdrawFee).toBe(1.2);
+    expect(usdt?.networks.find((n) => n.network === 'ERC20')?.withdrawFee).toBe(3.5);
+    expect(sol?.estimated).toBe(false);
+    expect(sol?.networks[0]?.withdrawFee).toBe(0.015);
+  });
+
+  it('skips fetchDepositWithdrawFees when fetchCurrencies already provides all withdraw fees', async () => {
+    const fetchDepositWithdrawFees = vi.fn(async () => ({}));
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BITGET_API_KEY: 'bg-k', BITGET_API_SECRET: 'bg-s', BITGET_PASSPHRASE: 'bg-p' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: true },
+        fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+        fetchTradingFees: vi.fn(async () => ({
+          'BTC/USDT': { taker: 0.001, maker: 0.001 },
+        })),
+        fetchDepositWithdrawFees,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('bitget');
+
+    expect(fetchDepositWithdrawFees).not.toHaveBeenCalled();
+    expect(snapshots[0]?.estimated).toBe(false);
+    expect(snapshots[0]?.networks[0]?.withdrawFee).toBe(1);
+  });
+
+  it('logs a sanitized warning and falls back to estimated: true when fetchDepositWithdrawFees fails', async () => {
+    const warn = vi.fn();
+    const logger: Logger = { ...NOOP_LOGGER, warn };
+    const fetchDepositWithdrawFees = vi.fn(async () => {
+      throw new Error('dw fee error https://api.gateio.ws/api/v4/wallet/withdraw_status?k=secret');
+    });
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      logger,
+      { GATEIO_API_KEY: 'gate-k', GATEIO_API_SECRET: 'gate-s' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: { id: 'TRX', network: 'TRX', active: true, deposit: true, withdraw: true },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({
+          'BTC/USDT': { taker: 0.002, maker: 0.002 },
+        })),
+        fetchDepositWithdrawFees,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('gateio');
+
+    expect(fetchDepositWithdrawFees).toHaveBeenCalledTimes(1);
+    expect(snapshots[0]?.estimated).toBe(true);
+    expect(snapshots[0]?.networks[0]?.withdrawFee).toBe(0);
+    expect(warn).toHaveBeenCalledWith(
+      'fetchDepositWithdrawFees failed; keeping currency withdraw fees',
+      expect.objectContaining({
+        exchange: 'gateio',
+        reason: 'dw fee error [url]',
+      }),
+    );
+  });
+
+  it('logs a warning when fetchTradingFees returns no valid taker fee', async () => {
+    const warn = vi.fn();
+    const logger: Logger = { ...NOOP_LOGGER, warn };
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      logger,
+      { GATEIO_API_KEY: 'gate-k', GATEIO_API_SECRET: 'gate-s' },
+      () => ({
+        has: { fetchTradingFees: true },
+        fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+        fetchTradingFees: vi.fn(async () => ({})),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('gateio');
+
+    expect(snapshots[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
+    expect(snapshots[0]?.estimated).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      'fetchTradingFees returned no valid taker fee; falling back',
+      { exchange: 'gateio' },
+    );
+  });
+
+  it('applies withdraw fee precedence: net.fee > dwEntry.networks > dwEntry.withdraw > currency.fee', async () => {
+    const fetchDepositWithdrawFees = vi.fn(async () => ({
+      USDT: {
+        withdraw: { fee: 9 },
+        networks: {
+          TRX: { withdraw: { fee: 2 } },
+          ETH: { withdraw: { fee: 4 } },
+        },
+      },
+      SOL: {
+        withdraw: { fee: 0.5 },
+        networks: {},
+      },
+      AVAX: {
+        withdraw: { fee: -1 },
+      },
+    }));
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { GATEIO_API_KEY: 'gate-k', GATEIO_API_SECRET: 'gate-s' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            fee: 15,
+            networks: {
+              TRX: {
+                id: 'TRX',
+                network: 'TRX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 1,
+              },
+              ETH: {
+                id: 'ETH',
+                network: 'ETH',
+                active: true,
+                deposit: true,
+                withdraw: true,
+              },
+            },
+          },
+          SOL: {
+            code: 'SOL',
+            active: true,
+            fee: 2,
+            networks: {
+              SOL: {
+                id: 'SOL',
+                network: 'SOL',
+                active: true,
+                deposit: true,
+                withdraw: true,
+              },
+            },
+          },
+          AVAX: {
+            code: 'AVAX',
+            active: true,
+            fee: 0.25,
+            networks: {
+              AVAX: {
+                id: 'AVAX',
+                network: 'AVAX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+              },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({
+          'BTC/USDT': { taker: 0.001, maker: 0.001 },
+        })),
+        fetchDepositWithdrawFees,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('gateio');
+
+    expect(fetchDepositWithdrawFees).toHaveBeenCalledTimes(1);
+    const usdt = snapshots.find((s) => s.coin === 'USDT');
+    const sol = snapshots.find((s) => s.coin === 'SOL');
+    const avax = snapshots.find((s) => s.coin === 'AVAX');
+    expect(usdt?.networks.find((n) => n.network === 'TRC20')?.withdrawFee).toBe(1);
+    expect(usdt?.networks.find((n) => n.network === 'ERC20')?.withdrawFee).toBe(4);
+    expect(sol?.networks[0]?.withdrawFee).toBe(0.5);
+    expect(avax?.networks[0]?.withdrawFee).toBe(0.25);
+  });
+
+  it('handles isValidFee edge cases (0 valid, -1/NaN/Infinity invalid)', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: false },
+        fetchCurrencies: vi.fn(async () => ({
+          ZERO: {
+            code: 'ZERO',
+            active: true,
+            networks: {
+              ZERO: {
+                id: 'ZERO',
+                network: 'ZERO',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 0,
+              },
+            },
+          },
+          NEG: {
+            code: 'NEG',
+            active: true,
+            networks: {
+              NEG: {
+                id: 'NEG',
+                network: 'NEG',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: -1,
+              },
+            },
+          },
+          NANCOIN: {
+            code: 'NANCOIN',
+            active: true,
+            networks: {
+              NANCOIN: {
+                id: 'NANCOIN',
+                network: 'NANCOIN',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: Number.NaN,
+              },
+            },
+          },
+          INFCOIN: {
+            code: 'INFCOIN',
+            active: true,
+            networks: {
+              INFCOIN: {
+                id: 'INFCOIN',
+                network: 'INFCOIN',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: Number.POSITIVE_INFINITY,
+              },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({
+          'BTC/USDT': { taker: 0.001, maker: 0.001 },
+        })),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('binance');
+
+    expect(snapshots.find((s) => s.coin === 'ZERO')?.estimated).toBe(false);
+    expect(snapshots.find((s) => s.coin === 'ZERO')?.networks[0]?.withdrawFee).toBe(0);
+    expect(snapshots.find((s) => s.coin === 'NEG')?.estimated).toBe(true);
+    expect(snapshots.find((s) => s.coin === 'NEG')?.networks[0]?.withdrawFee).toBe(0);
+    expect(snapshots.find((s) => s.coin === 'NANCOIN')?.estimated).toBe(true);
+    expect(snapshots.find((s) => s.coin === 'INFCOIN')?.estimated).toBe(true);
+  });
+
+  it('ignores percentage: true withdraw fee entries in dwEntry.networks', async () => {
+    const fetchDepositWithdrawFees = vi.fn(async () => ({
+      USDT: {
+        withdraw: { fee: 7, percentage: false },
+        networks: {
+          TRX: { withdraw: { fee: 0.1, percentage: true } },
+        },
+      },
+      ETH: {
+        networks: {
+          ETH: { withdraw: { fee: 0.5, percentage: true } },
+        },
+      },
+    }));
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { GATEIO_API_KEY: 'gate-k', GATEIO_API_SECRET: 'gate-s' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: { id: 'TRX', network: 'TRX', active: true, deposit: true, withdraw: true },
+            },
+          },
+          ETH: {
+            code: 'ETH',
+            active: true,
+            networks: {
+              ETH: { id: 'ETH', network: 'ETH', active: true, deposit: true, withdraw: true },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({
+          'BTC/USDT': { taker: 0.001, maker: 0.001 },
+        })),
+        fetchDepositWithdrawFees,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('gateio');
+
+    expect(snapshots.find((s) => s.coin === 'USDT')?.networks[0]?.withdrawFee).toBe(7);
+    expect(snapshots.find((s) => s.coin === 'USDT')?.estimated).toBe(false);
+    expect(snapshots.find((s) => s.coin === 'ETH')?.networks[0]?.withdrawFee).toBe(0);
+    expect(snapshots.find((s) => s.coin === 'ETH')?.estimated).toBe(true);
+  });
+
+  it('skips fetchDepositWithdrawFees when has.fetchDepositWithdrawFees is emulated, false, credentials missing, or only disabled networks lack fees', async () => {
+    const missingFeeCurrencies: Record<string, CcxtCurrencyEntry> = {
+      USDT: {
+        code: 'USDT',
+        active: true,
+        networks: {
+          TRX: { id: 'TRX', network: 'TRX', active: true, deposit: true, withdraw: true },
+        },
+      },
+    };
+
+    const emulatedFn = vi.fn(async () => ({}));
+    const emulatedAdapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { GATEIO_API_KEY: 'k', GATEIO_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: 'emulated' },
+        fetchCurrencies: vi.fn(async () => missingFeeCurrencies),
+        fetchTradingFees: vi.fn(async () => ({ 'BTC/USDT': { taker: 0.001 } })),
+        fetchDepositWithdrawFees: emulatedFn,
+      }),
+    );
+    await emulatedAdapter.fetchExchangeMetadata('gateio');
+    expect(emulatedFn).not.toHaveBeenCalled();
+
+    const falseFlagFn = vi.fn(async () => ({}));
+    const falseFlagAdapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { GATEIO_API_KEY: 'k', GATEIO_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: false },
+        fetchCurrencies: vi.fn(async () => missingFeeCurrencies),
+        fetchTradingFees: vi.fn(async () => ({ 'BTC/USDT': { taker: 0.001 } })),
+        fetchDepositWithdrawFees: falseFlagFn,
+      }),
+    );
+    await falseFlagAdapter.fetchExchangeMetadata('gateio');
+    expect(falseFlagFn).not.toHaveBeenCalled();
+
+    const noCredsFn = vi.fn(async () => ({}));
+    const noCredsAdapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      {},
+      () => ({
+        has: { fetchDepositWithdrawFees: true },
+        fetchCurrencies: vi.fn(async () => missingFeeCurrencies),
+        fetchDepositWithdrawFees: noCredsFn,
+      }),
+    );
+    await noCredsAdapter.fetchExchangeMetadata('gateio');
+    expect(noCredsFn).not.toHaveBeenCalled();
+
+    const disabledOnlyFn = vi.fn(async () => ({}));
+    const disabledOnlyAdapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { GATEIO_API_KEY: 'k', GATEIO_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: { id: 'TRX', network: 'TRX', active: true, deposit: true, withdraw: false },
+              OLD: { id: 'OLD', network: 'OLD', active: false, deposit: true, withdraw: true },
+            },
+          },
+          SOL: {
+            code: 'SOL',
+            active: true,
+            deposit: true,
+            withdraw: false,
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({ 'BTC/USDT': { taker: 0.001 } })),
+        fetchDepositWithdrawFees: disabledOnlyFn,
+      }),
+    );
+    await disabledOnlyAdapter.fetchExchangeMetadata('gateio');
+    expect(disabledOnlyFn).not.toHaveBeenCalled();
+  });
+
+  it('still calls fetchDepositWithdrawFees when currency.fee is present but a network lacks net.fee', async () => {
+    const fetchDepositWithdrawFees = vi.fn(async () => ({
+      USDT: {
+        networks: {
+          TRX: { withdraw: { fee: 1.5, percentage: false } },
+        },
+      },
+    }));
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { GATEIO_API_KEY: 'k', GATEIO_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            fee: 10,
+            networks: {
+              TRX: { id: 'TRX', network: 'TRX', active: true, deposit: true, withdraw: true },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({ 'BTC/USDT': { taker: 0.001 } })),
+        fetchDepositWithdrawFees,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('gateio');
+
+    expect(fetchDepositWithdrawFees).toHaveBeenCalledTimes(1);
+    expect(snapshots[0]?.networks[0]?.withdrawFee).toBe(1.5);
+  });
+
+  it('aborts after loadMarkets when AbortSignal fires during loadMarkets', async () => {
+    const controller = new AbortController();
+    const fetchCurrencies = vi.fn(async () => BINANCE_FIXTURE);
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      {},
+      () => ({
+        loadMarkets: vi.fn(async () => {
+          controller.abort();
+        }),
+        fetchCurrencies,
+      }),
+    );
+
+    await expect(adapter.fetchExchangeMetadata('binance', controller.signal)).rejects.toThrow(
+      'Aborted after loadMarkets for binance',
+    );
+    expect(fetchCurrencies).not.toHaveBeenCalled();
+  });
+
+  it('times out fetchDepositWithdrawFees after 8s and falls back gracefully', async () => {
+    vi.useFakeTimers();
+    const warn = vi.fn();
+    const logger: Logger = { ...NOOP_LOGGER, warn };
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      logger,
+      { GATEIO_API_KEY: 'k', GATEIO_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true, fetchDepositWithdrawFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: { id: 'TRX', network: 'TRX', active: true, deposit: true, withdraw: true },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({ 'BTC/USDT': { taker: 0.001 } })),
+        fetchDepositWithdrawFees: vi.fn(
+          () => new Promise<Record<string, CcxtDepositWithdrawFeeEntry>>(() => {}),
+        ),
+      }),
+    );
+
+    try {
+      const promise = adapter.fetchExchangeMetadata('gateio');
+      await vi.advanceTimersByTimeAsync(8_000);
+      const snapshots = await promise;
+
+      expect(snapshots[0]?.estimated).toBe(true);
+      expect(warn).toHaveBeenCalledWith(
+        'fetchDepositWithdrawFees failed; keeping currency withdraw fees',
+        expect.objectContaining({
+          exchange: 'gateio',
+          reason: 'fetchDepositWithdrawFees timed out after 8000ms',
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('redacts urls, sensitive key-value pairs, Authorization Bearer tokens, and literal secrets', () => {
+    const sanitized = sanitizeErrorMessage(
+      new Error(
+        'GET https://api.example.com/v1?x=1 apiKey=myKey123 Authorization: Bearer tok987 raw=super-secret-val',
+      ),
+      ['super-secret-val', undefined, ''],
+    );
+
+    expect(sanitized).toBe('GET [url] apiKey=[redacted] Authorization=[redacted] raw=[redacted]');
+    expect(sanitized).not.toContain('myKey123');
+    expect(sanitized).not.toContain('tok987');
+    expect(sanitized).not.toContain('super-secret-val');
   });
 });
 

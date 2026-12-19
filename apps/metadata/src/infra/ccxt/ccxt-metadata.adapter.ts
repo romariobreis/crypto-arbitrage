@@ -45,10 +45,16 @@ export interface CcxtTradingFeeEntry {
   maker?: number;
 }
 
+export interface CcxtDepositWithdrawFeeEntry {
+  withdraw?: { fee?: number; percentage?: boolean };
+  networks?: Record<string, { withdraw?: { fee?: number; percentage?: boolean } }>;
+}
+
 export interface CcxtExchangeClient {
   has?: {
     fetchTradingFees?: boolean;
     fetchTradingFee?: boolean;
+    fetchDepositWithdrawFees?: boolean | string;
     [key: string]: unknown;
   };
   fees?: {
@@ -60,6 +66,7 @@ export interface CcxtExchangeClient {
   fetchCurrencies(): Promise<Record<string, CcxtCurrencyEntry>>;
   fetchTradingFees?(): Promise<Record<string, CcxtTradingFeeEntry>>;
   fetchTradingFee?(symbol: string): Promise<CcxtTradingFeeEntry>;
+  fetchDepositWithdrawFees?(): Promise<Record<string, CcxtDepositWithdrawFeeEntry>>;
 }
 
 export type CcxtExchangeFactory = (
@@ -95,13 +102,27 @@ export const CCXT_EXCHANGE_MAP: Record<ExchangeId, string> = {
 
 const COIN_CODE_REGEX = /^[A-Z0-9]+$/;
 const MAX_ERROR_MESSAGE_LENGTH = 200;
+const DEPOSIT_WITHDRAW_FEES_TIMEOUT_MS = 8_000;
+const SENSITIVE_KV_REGEX =
+  /(api[_-]?key|secret|signature|passphrase|authorization|x-mbx-apikey)\s*[:=]\s*(?:bearer\s+)?[^\s,;}"']+/gi;
 
-export function sanitizeErrorMessage(err: unknown): string {
+export function sanitizeErrorMessage(
+  err: unknown,
+  secrets?: readonly (string | undefined)[],
+): string {
   const raw = err instanceof Error ? err.message : String(err);
-  const cleaned = raw
+  let cleaned = raw
     .replace(/https?:\/\/\S+/gi, '[url]')
+    .replace(SENSITIVE_KV_REGEX, '$1=[redacted]')
     .replace(/\s+/g, ' ')
     .trim();
+  if (secrets) {
+    for (const secret of secrets) {
+      if (secret && secret.length >= 4) {
+        cleaned = cleaned.replaceAll(secret, '[redacted]');
+      }
+    }
+  }
   return cleaned.length > MAX_ERROR_MESSAGE_LENGTH
     ? `${cleaned.slice(0, MAX_ERROR_MESSAGE_LENGTH - 3)}...`
     : cleaned;
@@ -164,6 +185,73 @@ function extractConfirmations(info: Record<string, unknown> | undefined): number
   return null;
 }
 
+function isValidFee(fee: unknown): fee is number {
+  return typeof fee === 'number' && Number.isFinite(fee) && fee >= 0;
+}
+
+function extractFlatWithdrawFee(entry?: {
+  fee?: number;
+  percentage?: boolean;
+}): number | undefined {
+  if (entry?.percentage === true) {
+    return undefined;
+  }
+  return isValidFee(entry?.fee) ? entry.fee : undefined;
+}
+
+function getNetworkWithdrawFee(
+  dwEntry: CcxtDepositWithdrawFeeEntry | undefined,
+  keys: readonly string[],
+): number | undefined {
+  const dwNetworks = dwEntry?.networks;
+  if (!dwNetworks) {
+    return undefined;
+  }
+  for (const key of keys) {
+    if (Object.hasOwn(dwNetworks, key)) {
+      const fee = extractFlatWithdrawFee(dwNetworks[key]?.withdraw);
+      if (fee !== undefined) {
+        return fee;
+      }
+    }
+  }
+  return undefined;
+}
+
+function needsDepositWithdrawFees(currencies: Record<string, CcxtCurrencyEntry>): boolean {
+  for (const [key, currency] of Object.entries(currencies)) {
+    const coin = (currency.code ?? key).trim().toUpperCase();
+    if (!COIN_CODE_REGEX.test(coin)) {
+      continue;
+    }
+    const rawNetworks = currency.networks;
+    if (rawNetworks && Object.keys(rawNetworks).length > 0) {
+      for (const [netKey, net] of Object.entries(rawNetworks)) {
+        const rawNetwork = (net.network ?? net.id ?? netKey).trim();
+        if (!rawNetwork) {
+          continue;
+        }
+        const active = net.active ?? currency.active ?? true;
+        const withdrawEnabled = active && (net.withdraw ?? currency.withdraw ?? true);
+        if (withdrawEnabled && !isValidFee(net.fee)) {
+          return true;
+        }
+      }
+      continue;
+    }
+    const fallbackCode = (currency.code ?? '').trim();
+    if (!fallbackCode) {
+      continue;
+    }
+    const active = currency.active ?? true;
+    const withdrawEnabled = active && (currency.withdraw ?? true);
+    if (withdrawEnabled && !isValidFee(currency.fee)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function extractMedianTakerFee(
   fees: Record<string, CcxtTradingFeeEntry> | undefined,
 ): number | null {
@@ -216,6 +304,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     }
 
     const credentials = readExchangeCredentials(exchange, this.env);
+    const secretValues = [credentials.apiKey, credentials.secret, credentials.password] as const;
     const hasCredentials = Boolean(credentials.apiKey && credentials.secret);
     const client = this.getOrCreateClient(exchange, credentials);
 
@@ -225,9 +314,13 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
       } catch (error: unknown) {
         this.logger.warn('loadMarkets failed; continuing with fetchCurrencies', {
           exchange,
-          reason: sanitizeErrorMessage(error),
+          reason: sanitizeErrorMessage(error, secretValues),
         });
       }
+    }
+
+    if (signal?.aborted) {
+      throw new Error(`Aborted after loadMarkets for ${exchange}`);
     }
 
     const supportsPlural =
@@ -265,6 +358,41 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
       throw new Error(`Aborted after fetchCurrencies for ${exchange}`);
     }
 
+    let dwFeesByCoin: Record<string, CcxtDepositWithdrawFeeEntry> | undefined;
+    if (
+      hasCredentials &&
+      client.has?.fetchDepositWithdrawFees === true &&
+      typeof client.fetchDepositWithdrawFees === 'function' &&
+      needsDepositWithdrawFees(currencies)
+    ) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        dwFeesByCoin = await Promise.race([
+          client.fetchDepositWithdrawFees(),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    `fetchDepositWithdrawFees timed out after ${DEPOSIT_WITHDRAW_FEES_TIMEOUT_MS}ms`,
+                  ),
+                ),
+              DEPOSIT_WITHDRAW_FEES_TIMEOUT_MS,
+            );
+          }),
+        ]);
+      } catch (error: unknown) {
+        this.logger.warn('fetchDepositWithdrawFees failed; keeping currency withdraw fees', {
+          exchange,
+          reason: sanitizeErrorMessage(error, secretValues),
+        });
+      } finally {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+      }
+    }
+
     let takerFeeRate = DEFAULT_TAKER_RATE;
     let takerFeeEstimated = true;
     if (supportsPlural) {
@@ -275,11 +403,15 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
         if (medianFee !== null) {
           takerFeeRate = medianFee;
           takerFeeEstimated = false;
+        } else {
+          this.logger.warn('fetchTradingFees returned no valid taker fee; falling back', {
+            exchange,
+          });
         }
       } else {
         this.logger.warn('fetchTradingFees failed; using default taker rate', {
           exchange,
-          reason: sanitizeErrorMessage(feesResult.reason),
+          reason: sanitizeErrorMessage(feesResult.reason, secretValues),
         });
       }
     } else if (supportsSingular) {
@@ -292,7 +424,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
       } else {
         this.logger.warn('fetchTradingFee failed; using default taker rate', {
           exchange,
-          reason: sanitizeErrorMessage(feesResult.reason),
+          reason: sanitizeErrorMessage(feesResult.reason, secretValues),
         });
       }
     }
@@ -314,7 +446,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
         continue;
       }
 
-      const { networks, hasMissingWithdrawFee } = this.mapNetworks(currency);
+      const { networks, hasMissingWithdrawFee } = this.mapNetworks(currency, dwFeesByCoin?.[coin]);
       if (networks.length === 0) {
         continue;
       }
@@ -356,7 +488,10 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     return undefined;
   }
 
-  private mapNetworks(currency: CcxtCurrencyEntry): {
+  private mapNetworks(
+    currency: CcxtCurrencyEntry,
+    dwEntry?: CcxtDepositWithdrawFeeEntry,
+  ): {
     networks: NetworkMetadata[];
     hasMissingWithdrawFee: boolean;
   } {
@@ -370,20 +505,20 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
         if (!rawNetwork) {
           continue;
         }
+        const normalizedNet = this.normalizer.normalize(rawNetwork);
         const active = net.active ?? currency.active ?? true;
         const depositEnabled = active && (net.deposit ?? currency.deposit ?? true);
         const withdrawEnabled = active && (net.withdraw ?? currency.withdraw ?? true);
-        const hasNetFee = typeof net.fee === 'number' && Number.isFinite(net.fee) && net.fee >= 0;
-        const hasCurrencyFee =
-          typeof currency.fee === 'number' && Number.isFinite(currency.fee) && currency.fee >= 0;
-        if (withdrawEnabled && !hasNetFee && !hasCurrencyFee) {
+        const resolvedFee =
+          (isValidFee(net.fee) ? net.fee : undefined) ??
+          getNetworkWithdrawFee(dwEntry, [netKey, rawNetwork, normalizedNet]) ??
+          extractFlatWithdrawFee(dwEntry?.withdraw) ??
+          (isValidFee(currency.fee) ? currency.fee : undefined);
+        const hasFee = resolvedFee !== undefined;
+        if (withdrawEnabled && !hasFee) {
           hasMissingWithdrawFee = true;
         }
-        const withdrawFee = hasNetFee
-          ? (net.fee as number)
-          : hasCurrencyFee
-            ? (currency.fee as number)
-            : 0;
+        const withdrawFee = hasFee ? resolvedFee : 0;
         const minWithdrawRaw = net.limits?.withdraw?.min ?? currency.limits?.withdraw?.min ?? 0;
         const minWithdraw =
           typeof minWithdrawRaw === 'number' &&
@@ -393,7 +528,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
             : 0;
 
         mapped.push({
-          network: this.normalizer.normalize(rawNetwork),
+          network: normalizedNet,
           rawNetwork,
           depositEnabled,
           withdrawEnabled,
@@ -410,19 +545,23 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
       return { networks: [], hasMissingWithdrawFee: false };
     }
 
+    const normalizedNet = this.normalizer.normalize(fallbackCode);
     const active = currency.active ?? true;
     const withdrawEnabled = active && (currency.withdraw ?? true);
-    const hasCurrencyFee =
-      typeof currency.fee === 'number' && Number.isFinite(currency.fee) && currency.fee >= 0;
+    const resolvedFee =
+      getNetworkWithdrawFee(dwEntry, [fallbackCode, normalizedNet]) ??
+      extractFlatWithdrawFee(dwEntry?.withdraw) ??
+      (isValidFee(currency.fee) ? currency.fee : undefined);
+    const hasFee = resolvedFee !== undefined;
 
     return {
       networks: [
         {
-          network: this.normalizer.normalize(fallbackCode),
+          network: normalizedNet,
           rawNetwork: fallbackCode,
           depositEnabled: active && (currency.deposit ?? true),
           withdrawEnabled,
-          withdrawFee: hasCurrencyFee ? (currency.fee as number) : 0,
+          withdrawFee: hasFee ? resolvedFee : 0,
           minWithdraw:
             typeof currency.limits?.withdraw?.min === 'number' &&
             Number.isFinite(currency.limits.withdraw.min) &&
@@ -432,7 +571,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           confirmations: null,
         },
       ],
-      hasMissingWithdrawFee: withdrawEnabled && !hasCurrencyFee,
+      hasMissingWithdrawFee: withdrawEnabled && !hasFee,
     };
   }
 }
