@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Calculator } from 'lucide-react';
 import { apiClient } from '../../../shared/api/client.js';
@@ -20,42 +20,82 @@ interface ServerSimulationState {
 
 const PRESETS = [100, 500, 1000, 5000, 10000, 25000];
 
+const SIMULATION_NUMERIC_FIELDS = [
+  'investmentUsd',
+  'buyQty',
+  'buyFeeUsd',
+  'sellTotalUsd',
+  'sellFeeUsd',
+  'withdrawFeeUsd',
+  'grossProfitUsd',
+  'netProfitUsd',
+  'netProfitPct',
+] as const;
+
+function isValidSimulationResponse(data: unknown): data is SimulateProfitResponse {
+  if (typeof data !== 'object' || data === null) return false;
+  const record = data as Record<string, unknown>;
+  if (typeof record.opportunityId !== 'string') return false;
+  if (typeof record.executable !== 'boolean') return false;
+  for (const field of SIMULATION_NUMERIC_FIELDS) {
+    if (typeof record[field] !== 'number' || !Number.isFinite(record[field])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
   const { t } = useTranslation();
   const [rawInput, setRawInput] = useState<string>('1000');
   const [serverResult, setServerResult] = useState<ServerSimulationState | null>(null);
-  const [isSimulating, setIsSimulating] = useState<boolean>(false);
+  const serverResultRef = useRef<ServerSimulationState | null>(null);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
 
   const [base] = detail.pair.split('-');
   const parsedAmount = Number(rawInput);
   const isValidAmount =
     rawInput.trim() !== '' && Number.isFinite(parsedAmount) && parsedAmount >= 10;
+  const currentKey = isValidAmount ? `${detail.id}:${parsedAmount}` : null;
 
   useEffect(() => {
-    if (!isValidAmount) {
-      setIsSimulating(false);
+    if (!isValidAmount || currentKey === null) {
       return;
     }
+    const prev = serverResultRef.current;
+    const matchesCurrent =
+      prev !== null && prev.opportunityId === detail.id && prev.investmentUsd === parsedAmount;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       if (controller.signal.aborted) return;
-      setIsSimulating(true);
       void apiClient
         .simulateProfit(detail.id, parsedAmount, controller.signal)
         .then((res) => {
-          if (!controller.signal.aborted) {
-            setServerResult({
-              opportunityId: res.opportunityId,
-              investmentUsd: res.investmentUsd,
-              result: res,
-            });
-            setIsSimulating(false);
+          if (controller.signal.aborted) return;
+          if (!isValidSimulationResponse(res)) {
+            throw new Error('Invalid simulation response');
           }
+          if (res.opportunityId !== detail.id || res.investmentUsd !== parsedAmount) {
+            throw new Error('Mismatched simulation response');
+          }
+          const nextState: ServerSimulationState = {
+            opportunityId: res.opportunityId,
+            investmentUsd: res.investmentUsd,
+            result: res,
+          };
+          serverResultRef.current = nextState;
+          setFailedKey(null);
+          setServerResult(nextState);
         })
         .catch(() => {
-          if (!controller.signal.aborted) {
+          if (controller.signal.aborted) return;
+          if (matchesCurrent) {
+            return;
+          }
+          setFailedKey(currentKey);
+          if (serverResultRef.current?.opportunityId !== detail.id) {
+            serverResultRef.current = null;
             setServerResult(null);
-            setIsSimulating(false);
           }
         });
     }, 250);
@@ -63,9 +103,8 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
     return () => {
       controller.abort();
       clearTimeout(timer);
-      setIsSimulating(false);
     };
-  }, [detail.id, detail.updatedAtMs, parsedAmount, isValidAmount]);
+  }, [detail.id, detail.updatedAtMs, parsedAmount, isValidAmount, currentKey]);
 
   const localResult = useMemo<SimulateProfitResponse>(() => {
     const safeInvestment =
@@ -111,15 +150,32 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
     serverResult.investmentUsd === parsedAmount &&
     isValidAmount;
 
-  const activeResult = serverMatches ? serverResult.result : localResult;
+  const isSimulating = isValidAmount && !serverMatches && failedKey !== currentKey;
+  const isOffline = isValidAmount && !serverMatches && failedKey === currentKey;
+  const hasPreviousServer = serverResult !== null && serverResult.opportunityId === detail.id;
+  const activeResult = serverMatches
+    ? serverResult.result
+    : isSimulating && hasPreviousServer
+      ? serverResult.result
+      : localResult;
   const isViable = serverMatches && activeResult.executable && activeResult.netProfitUsd > 0;
   const offlineWarningText = t('detail.calculator.offlineWarning');
+  const statusAnnouncement = !isValidAmount
+    ? t('detail.calculator.minInvestmentHint')
+    : isSimulating
+      ? t('detail.calculator.simulating')
+      : isOffline
+        ? `${t('detail.calculator.offlineEstimate')} ${formatPct(activeResult.netProfitPct)} (${formatUsd(activeResult.netProfitUsd, true)})`
+        : `${isViable ? t('detail.calculator.viable') : t('detail.calculator.infeasible')} ${formatPct(activeResult.netProfitPct)} (${formatUsd(activeResult.netProfitUsd, true)})`;
 
   return (
     <section
       aria-label={t('detail.calculator.title')}
       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-4"
     >
+      <div role="status" aria-live="polite" className="sr-only">
+        {statusAnnouncement}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
           <Calculator className="w-3.5 h-3.5 text-[var(--accent-indigo)]" />
@@ -129,18 +185,22 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
           <span
             data-testid="calculator-mode-badge"
             className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
-              isSimulating
-                ? 'border-[var(--accent-indigo)] bg-[var(--bg-elevated)] text-[var(--accent-indigo)]'
-                : serverMatches
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-[var(--accent-emerald)]'
-                  : 'border-amber-500/30 bg-amber-500/10 text-[var(--accent-amber)]'
+              !isValidAmount
+                ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                : isSimulating
+                  ? 'border-[var(--accent-indigo)]/40 bg-[var(--accent-indigo)]/10 text-[var(--accent-indigo)]'
+                  : isOffline
+                    ? 'border-amber-500/30 bg-amber-500/10 text-[var(--accent-amber)]'
+                    : 'border-emerald-500/30 bg-emerald-500/10 text-[var(--accent-emerald)]'
             }`}
           >
-            {isSimulating
-              ? t('detail.calculator.simulating')
-              : serverMatches
-                ? t('detail.calculator.serverVwap')
-                : t('detail.calculator.offlineEstimate')}
+            {!isValidAmount
+              ? '—'
+              : isSimulating
+                ? t('detail.calculator.simulating')
+                : isOffline
+                  ? t('detail.calculator.offlineEstimate')
+                  : t('detail.calculator.serverVwap')}
           </span>
           <span className="text-xs text-[var(--text-muted)]">
             {t('detail.calculator.subtitle')}
@@ -167,8 +227,10 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
               min={10}
               max={10000000}
               value={rawInput}
+              aria-invalid={!isValidAmount}
+              aria-describedby={isValidAmount ? undefined : 'calculator-amount-error'}
               onChange={(e) => setRawInput(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-input)] pl-7 pr-14 py-2.5 text-lg font-mono tabular-nums font-bold text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
+              className="w-full rounded-lg border border-[var(--control-border)] bg-[var(--bg-input)] pl-7 pr-14 py-2.5 text-lg font-mono tabular-nums font-bold text-[var(--text-primary)] focus:border-[var(--accent-indigo)]"
             />
             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--text-muted)]">
               USDT
@@ -177,6 +239,7 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
 
           {!isValidAmount && (
             <p
+              id="calculator-amount-error"
               data-testid="calculator-validation-hint"
               className="mt-1.5 text-xs text-[var(--accent-amber)]"
             >
@@ -185,57 +248,77 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
           )}
 
           <div className="mt-2.5 grid grid-cols-6 gap-1.5">
-            {PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                data-testid={`calculator-preset-${preset}`}
-                onClick={() => setRawInput(String(preset))}
-                className={`py-1.5 rounded-lg border text-xs font-mono tabular-nums font-medium transition cursor-pointer ${
-                  parsedAmount === preset && rawInput.trim() !== ''
-                    ? 'border-[var(--accent-indigo)] bg-[var(--bg-elevated)] text-[var(--accent-indigo)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {preset >= 1000 ? `${preset / 1000}k` : preset}
-              </button>
-            ))}
+            {PRESETS.map((preset) => {
+              const isSelected = parsedAmount === preset && rawInput.trim() !== '';
+              return (
+                <button
+                  key={preset}
+                  type="button"
+                  data-testid={`calculator-preset-${preset}`}
+                  aria-pressed={isSelected}
+                  onClick={() => setRawInput(String(preset))}
+                  className={`py-1.5 rounded-lg border text-xs font-mono tabular-nums transition cursor-pointer ${
+                    isSelected
+                      ? 'border-[var(--accent-indigo)] bg-[var(--bg-elevated)] text-[var(--accent-indigo)] font-bold ring-1 ring-[var(--accent-indigo)]'
+                      : 'border-[var(--control-border)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] font-medium hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {preset >= 1000 ? `${preset / 1000}k` : preset}
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <div
           data-testid="calculator-status-card"
           className={`rounded-xl border p-4 flex flex-col items-center justify-center text-center ${
-            !serverMatches
-              ? 'border-amber-500/40 bg-amber-500/10'
-              : isViable
-                ? 'border-emerald-500/40 bg-emerald-500/10'
-                : 'border-rose-500/40 bg-rose-500/10'
+            !isValidAmount
+              ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
+              : isSimulating
+                ? 'border-[var(--accent-indigo)]/40 bg-[var(--accent-indigo)]/10'
+                : isOffline
+                  ? 'border-amber-500/40 bg-amber-500/10'
+                  : isViable
+                    ? 'border-emerald-500/40 bg-emerald-500/10'
+                    : 'border-rose-500/40 bg-rose-500/10'
           }`}
         >
           <div
             className={`text-[11px] font-bold uppercase tracking-wider ${
-              !serverMatches
-                ? 'text-[var(--accent-amber)]'
-                : isViable
-                  ? 'text-[var(--accent-emerald)]'
-                  : 'text-[var(--accent-rose)]'
+              !isValidAmount
+                ? 'text-[var(--text-muted)]'
+                : isSimulating
+                  ? 'text-[var(--accent-indigo)]'
+                  : isOffline
+                    ? 'text-[var(--accent-amber)]'
+                    : isViable
+                      ? 'text-[var(--accent-emerald)]'
+                      : 'text-[var(--accent-rose)]'
             }`}
           >
-            {!serverMatches
-              ? t('detail.calculator.offlineEstimate')
-              : isViable
-                ? t('detail.calculator.viable')
-                : t('detail.calculator.infeasible')}
+            {!isValidAmount
+              ? '—'
+              : isSimulating
+                ? t('detail.calculator.simulating')
+                : isOffline
+                  ? t('detail.calculator.offlineEstimate')
+                  : isViable
+                    ? t('detail.calculator.viable')
+                    : t('detail.calculator.infeasible')}
           </div>
           <div
             data-testid="calculator-net-pct"
             className={`mt-1 text-3xl font-extrabold font-mono tabular-nums ${
-              !serverMatches
-                ? 'text-[var(--accent-amber)]'
-                : isViable
-                  ? 'text-[var(--accent-emerald)]'
-                  : 'text-[var(--accent-rose)]'
+              !isValidAmount
+                ? 'text-[var(--text-muted)]'
+                : isSimulating
+                  ? 'text-[var(--accent-indigo)]'
+                  : isOffline
+                    ? 'text-[var(--accent-amber)]'
+                    : isViable
+                      ? 'text-[var(--accent-emerald)]'
+                      : 'text-[var(--accent-rose)]'
             }`}
           >
             {formatPct(activeResult.netProfitPct)}
@@ -248,7 +331,7 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
               value: formatUsd(activeResult.netProfitUsd, true),
             })}
           </div>
-          {!serverMatches && (
+          {isOffline && (
             <p className="mt-1.5 text-[11px] text-[var(--accent-amber)]">{offlineWarningText}</p>
           )}
         </div>
@@ -329,11 +412,15 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
           <span>{t('detail.calculator.finalNetProfit')}</span>
           <span
             className={`font-mono tabular-nums ${
-              !serverMatches
-                ? 'text-[var(--accent-amber)]'
-                : isViable
-                  ? 'text-[var(--accent-emerald)]'
-                  : 'text-[var(--accent-rose)]'
+              !isValidAmount
+                ? 'text-[var(--text-muted)]'
+                : isSimulating
+                  ? 'text-[var(--accent-indigo)]'
+                  : isOffline
+                    ? 'text-[var(--accent-amber)]'
+                    : isViable
+                      ? 'text-[var(--accent-emerald)]'
+                      : 'text-[var(--accent-rose)]'
             }`}
           >
             {formatUsd(activeResult.netProfitUsd, true)} ({formatPct(activeResult.netProfitPct)})

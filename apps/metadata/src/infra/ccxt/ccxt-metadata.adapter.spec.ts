@@ -194,7 +194,7 @@ describe('CcxtMetadataAdapter', () => {
 
   it('reuses cached CCXT exchange client across cycles and maps exchange IDs', async () => {
     expect(CCXT_EXCHANGE_MAP.gateio).toBe('gate');
-    expect(CCXT_EXCHANGE_MAP.coinbase).toBe('coinbaseexchange');
+    expect(CCXT_EXCHANGE_MAP.coinbase).toBe('coinbase');
 
     const factory = vi.fn(() => ({
       fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
@@ -214,6 +214,110 @@ describe('CcxtMetadataAdapter', () => {
     expect(factory).toHaveBeenCalledTimes(1);
   });
 
+  it('uses singular fetchTradingFee fallback when fetchTradingFees is unsupported', async () => {
+    const loadMarkets = vi.fn(async () => ({}));
+    const fetchTradingFees = vi.fn(async () => ({}));
+    const fetchTradingFee = vi.fn(async (symbol: string) => ({
+      taker: symbol === 'BTC/USDT' ? 0.0007 : 0.0009,
+      maker: 0.0005,
+    }));
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { OKX_API_KEY: 'k', OKX_API_SECRET: 's', OKX_PASSPHRASE: 'p' },
+      () => ({
+        has: { fetchTradingFees: false, fetchTradingFee: true },
+        loadMarkets,
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: {
+                id: 'TRX',
+                network: 'TRX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 1,
+              },
+            },
+          },
+        })),
+        fetchTradingFees,
+        fetchTradingFee,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('okx');
+
+    expect(loadMarkets).toHaveBeenCalledTimes(1);
+    expect(fetchTradingFees).not.toHaveBeenCalled();
+    expect(fetchTradingFee).toHaveBeenCalledWith('BTC/USDT');
+    expect(snapshots[0]?.takerFeeRate).toBe(0.0007);
+    expect(snapshots[0]?.estimated).toBe(false);
+  });
+
+  it('does not mark coin estimated: true for disabled network without withdraw fee', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: {
+                id: 'TRX',
+                network: 'TRX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 1,
+              },
+              OLD: {
+                id: 'OLD',
+                network: 'OLD',
+                active: true,
+                deposit: true,
+                withdraw: false,
+              },
+            },
+          },
+          ETH: {
+            code: 'ETH',
+            active: true,
+            networks: {
+              ETH: {
+                id: 'ETH',
+                network: 'ETH',
+                active: true,
+                deposit: true,
+                withdraw: true,
+              },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({
+          'BTC/USDT': { taker: 0.001, maker: 0.001 },
+        })),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('binance');
+    const usdt = snapshots.find((s) => s.coin === 'USDT');
+    const eth = snapshots.find((s) => s.coin === 'ETH');
+
+    expect(usdt?.estimated).toBe(false);
+    expect(eth?.estimated).toBe(true);
+  });
+
   it('reads exchange credentials from env', () => {
     const creds = readExchangeCredentials('kucoin', {
       KUCOIN_API_KEY: ' k1 ',
@@ -221,6 +325,260 @@ describe('CcxtMetadataAdapter', () => {
       KUCOIN_PASSPHRASE: ' p1 ',
     });
     expect(creds).toEqual({ apiKey: 'k1', secret: 's1', password: 'p1' });
+  });
+
+  it('retries BTC/USD when BTC/USDT fails in fetchTradingFee', async () => {
+    const fetchTradingFee = vi.fn(async (symbol: string) => {
+      if (symbol === 'BTC/USDT') {
+        throw new Error('symbol not found');
+      }
+      return { taker: 0.0009, maker: 0.0004 };
+    });
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { OKX_API_KEY: 'k', OKX_API_SECRET: 's', OKX_PASSPHRASE: 'p' },
+      () => ({
+        has: { fetchTradingFees: false, fetchTradingFee: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: {
+                id: 'TRX',
+                network: 'TRX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 1,
+              },
+            },
+          },
+        })),
+        fetchTradingFee,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('okx');
+
+    expect(fetchTradingFee).toHaveBeenNthCalledWith(1, 'BTC/USDT');
+    expect(fetchTradingFee).toHaveBeenNthCalledWith(2, 'BTC/USD');
+    expect(snapshots[0]?.takerFeeRate).toBe(0.0009);
+    expect(snapshots[0]?.estimated).toBe(false);
+  });
+
+  it('keeps estimated: true and logs warning when both BTC/USDT and BTC/USD fail', async () => {
+    const warn = vi.fn();
+    const logger: Logger = { ...NOOP_LOGGER, warn };
+    const fetchTradingFee = vi.fn(async () => {
+      throw new Error('request failed https://api.example.com/secret?token=abc');
+    });
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      logger,
+      { OKX_API_KEY: 'k', OKX_API_SECRET: 's', OKX_PASSPHRASE: 'p' },
+      () => ({
+        has: { fetchTradingFees: false, fetchTradingFee: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: {
+                id: 'TRX',
+                network: 'TRX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 1,
+              },
+            },
+          },
+        })),
+        fetchTradingFee,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('okx');
+
+    expect(fetchTradingFee).toHaveBeenCalledTimes(2);
+    expect(snapshots[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
+    expect(snapshots[0]?.estimated).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      'fetchTradingFee failed; using default taker rate',
+      expect.objectContaining({
+        exchange: 'okx',
+        reason: 'request failed [url]',
+      }),
+    );
+  });
+
+  it('falls back to static client.fees.trading.taker while keeping estimated: true', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true },
+        fees: { trading: { taker: 0.0012 } },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: {
+                id: 'TRX',
+                network: 'TRX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 1,
+              },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => {
+          throw new Error('fees unavailable');
+        }),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('binance');
+
+    expect(snapshots[0]?.takerFeeRate).toBe(0.0012);
+    expect(snapshots[0]?.estimated).toBe(true);
+  });
+
+  it('continues with fetchCurrencies when loadMarkets rejects', async () => {
+    const warn = vi.fn();
+    const logger: Logger = { ...NOOP_LOGGER, warn };
+    const fetchCurrencies = vi.fn(async () => BINANCE_FIXTURE);
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      logger,
+      { BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true },
+        loadMarkets: vi.fn(async () => {
+          throw new Error('markets failed https://api.binance.com/api/v3/exchangeInfo?sig=xyz');
+        }),
+        fetchCurrencies,
+        fetchTradingFees: vi.fn(async () => ({
+          'BTC/USDT': { taker: 0.001, maker: 0.0005 },
+        })),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('binance');
+
+    expect(fetchCurrencies).toHaveBeenCalledTimes(1);
+    expect(snapshots).toHaveLength(1);
+    expect(snapshots[0]?.coin).toBe('USDT');
+    expect(warn).toHaveBeenCalledWith(
+      'loadMarkets failed; continuing with fetchCurrencies',
+      expect.objectContaining({
+        exchange: 'binance',
+        reason: 'markets failed [url]',
+      }),
+    );
+  });
+
+  it('throws cleanly when AbortSignal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const fetchCurrencies = vi.fn(async () => BINANCE_FIXTURE);
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      {},
+      () => ({ fetchCurrencies }),
+    );
+
+    await expect(adapter.fetchExchangeMetadata('binance', controller.signal)).rejects.toThrow(
+      'Aborted before fetching binance',
+    );
+    expect(fetchCurrencies).not.toHaveBeenCalled();
+  });
+
+  it('does not taint estimated when net.active is false and withdraw fee is missing', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: {
+                id: 'TRX',
+                network: 'TRX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 1,
+              },
+              LEGACY: {
+                id: 'LEGACY',
+                network: 'LEGACY',
+                active: false,
+                deposit: true,
+                withdraw: true,
+              },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({
+          'BTC/USDT': { taker: 0.001, maker: 0.001 },
+        })),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('binance');
+
+    expect(snapshots[0]?.estimated).toBe(false);
+  });
+
+  it('does not mark single-network currency estimated when withdraw is false and fee is missing', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          SOL: {
+            code: 'SOL',
+            active: true,
+            deposit: true,
+            withdraw: false,
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({
+          'SOL/USDT': { taker: 0.001, maker: 0.001 },
+        })),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('binance');
+
+    expect(snapshots[0]?.coin).toBe('SOL');
+    expect(snapshots[0]?.networks[0]?.withdrawEnabled).toBe(false);
+    expect(snapshots[0]?.estimated).toBe(false);
   });
 });
 

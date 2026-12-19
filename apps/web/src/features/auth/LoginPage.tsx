@@ -138,7 +138,7 @@ export function LoginPage() {
         <a
           href={apiClient.getGoogleAuthUrl()}
           data-testid="google-login-button"
-          className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] hover:opacity-90 px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] transition"
+          className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] hover:border-[var(--accent-indigo)] hover:bg-[var(--bg-card)] active:scale-[0.99] px-4 py-2.5 text-sm font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
         >
           {t('auth.continueWithGoogle')}
         </a>

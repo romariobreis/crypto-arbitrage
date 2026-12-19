@@ -460,11 +460,11 @@ describe('Dashboard components & SSE stream hook', () => {
     // Toggle theme and locale in AppShell
     fireEvent.click(screen.getByTestId('theme-toggle'));
     expect(document.documentElement.dataset.theme).toBe('light');
-    fireEvent.change(screen.getByTestId('locale-toggle'), { target: { value: 'en' } });
+    fireEvent.click(screen.getByTestId('locale-toggle'));
     expect(i18n.language).toBe('en');
 
     // Restore pt-BR & dark for other tests
-    fireEvent.change(screen.getByTestId('locale-toggle'), { target: { value: 'pt-BR' } });
+    fireEvent.click(screen.getByTestId('locale-toggle'));
     fireEvent.click(screen.getByTestId('theme-toggle'));
 
     // Verify filters persist in sessionStorage across navigation

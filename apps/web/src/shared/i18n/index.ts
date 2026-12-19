@@ -32,6 +32,10 @@ if (!i18n.isInitialized) {
   });
 }
 
+if (typeof document !== 'undefined') {
+  document.documentElement.lang = i18n.language;
+}
+
 export function setAppLocale(locale: SupportedLocale): void {
   void i18n.changeLanguage(locale);
   if (typeof window !== 'undefined') {

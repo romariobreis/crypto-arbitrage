@@ -23,7 +23,7 @@ export class BitgetWsConnector extends BaseWsConnector {
 
   constructor(pairs: readonly string[] = DEFAULT_SUBSCRIBED_PAIRS) {
     super();
-    this.pairs = pairs;
+    this.pairs = pairs.filter((pair) => pair.endsWith('-USDT') || pair.endsWith('-USDC'));
   }
 
   protected getWsUrl(): string {

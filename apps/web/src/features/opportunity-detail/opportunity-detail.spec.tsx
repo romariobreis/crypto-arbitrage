@@ -1,7 +1,7 @@
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OpportunityDetailResponse } from '../../shared/api/types.js';
@@ -104,6 +104,7 @@ describe('OpportunityDetail components & page', () => {
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
+    vi.useRealTimers();
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
   });
@@ -121,13 +122,15 @@ describe('OpportunityDetail components & page', () => {
       </I18nextProvider>,
     );
 
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent(
+        'Estimativa top-of-book (offline)',
+      );
+    });
     expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
       'Estimativa offline — confirme no livro de ofertas antes de executar.',
     );
     expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent('OPERAÇÃO VIÁVEL');
-    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent(
-      'Estimativa top-of-book (offline)',
-    );
 
     await user.click(screen.getByTestId('calculator-preset-5000'));
     expect(screen.getByTestId('calculator-input')).toHaveValue(5000);
@@ -158,10 +161,101 @@ describe('OpportunityDetail components & page', () => {
         />
       </I18nextProvider>,
     );
-    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
+        'Estimativa offline — confirme no livro de ofertas antes de executar.',
+      );
+    });
+    expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent('OPERAÇÃO VIÁVEL');
+  });
+
+  it('shows Calculando... without amber offline flash when changing preset while simulation is pending', async () => {
+    const detail = makeDetail();
+    const user = userEvent.setup();
+    let resolveSecondSim!: (resp: Response) => void;
+    let simCallCount = 0;
+
+    globalThis.fetch = vi.fn((url: string | URL | Request) => {
+      if (String(url).includes('/simulate')) {
+        simCallCount += 1;
+        if (simCallCount === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                opportunityId: detail.id,
+                investmentUsd: 1000,
+                buyQty: 100,
+                buyFeeUsd: 1,
+                sellTotalUsd: 1050,
+                sellFeeUsd: 1.05,
+                withdrawFeeUsd: 1,
+                grossProfitUsd: 50,
+                netProfitUsd: 46.95,
+                netProfitPct: 4.695,
+                executable: true,
+                infeasibleReason: null,
+                estimatedFees: false,
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return new Promise<Response>((resolve) => {
+          resolveSecondSim = resolve;
+        });
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    }) as unknown as typeof fetch;
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={detail} />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    });
+
+    await user.click(screen.getByTestId('calculator-preset-5000'));
+
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('Calculando...');
+    expect(screen.getByTestId('calculator-mode-badge')).not.toHaveTextContent(
+      'Estimativa top-of-book (offline)',
+    );
+    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent('Calculando...');
+    expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent(
       'Estimativa offline — confirme no livro de ofertas antes de executar.',
     );
-    expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent('OPERAÇÃO VIÁVEL');
+
+    await waitFor(() => expect(simCallCount).toBe(2));
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('Calculando...');
+
+    resolveSecondSim(
+      new Response(
+        JSON.stringify({
+          opportunityId: detail.id,
+          investmentUsd: 5000,
+          buyQty: 500,
+          buyFeeUsd: 5,
+          sellTotalUsd: 5250,
+          sellFeeUsd: 5.25,
+          withdrawFeeUsd: 1,
+          grossProfitUsd: 250,
+          netProfitUsd: 238.75,
+          netProfitPct: 4.775,
+          executable: true,
+          infeasibleReason: null,
+          estimatedFees: false,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    });
+    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent('OPERAÇÃO VIÁVEL');
   });
 
   it('switches NetProfitCalculator badge to server VWAP when simulateProfit resolves', async () => {
@@ -287,6 +381,260 @@ describe('OpportunityDetail components & page', () => {
         'Estimativa top-of-book (offline)',
       );
     });
+  });
+
+  it('debounces simulateProfit requests by 250ms and cancels pending timer on rapid changes', async () => {
+    vi.useFakeTimers();
+    const detail = makeDetail();
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      void init;
+      if (String(url).includes('/simulate')) {
+        return new Response(
+          JSON.stringify({
+            opportunityId: detail.id,
+            investmentUsd: 5000,
+            buyQty: 500,
+            buyFeeUsd: 5,
+            sellTotalUsd: 5250,
+            sellFeeUsd: 5.25,
+            withdrawFeeUsd: 1,
+            grossProfitUsd: 250,
+            netProfitUsd: 238.75,
+            netProfitPct: 4.775,
+            executable: true,
+            infeasibleReason: null,
+            estimatedFees: false,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(null, { status: 404 });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={detail} />
+      </I18nextProvider>,
+    );
+
+    // No immediate fetch and no offline flash on first render
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('Calculando...');
+    expect(screen.getByTestId('calculator-mode-badge')).not.toHaveTextContent(
+      'Estimativa top-of-book (offline)',
+    );
+
+    // Change preset before 250ms elapses
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await act(async () => {
+      screen.getByTestId('calculator-preset-5000').click();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(249);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // At 250ms, only the latest request fires
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(
+      String((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.body),
+    );
+    expect(body).toMatchObject({ opportunityId: detail.id, investmentUsd: 5000 });
+  });
+
+  it('keeps VWAP Servidor during silent updatedAtMs refresh without flashing Calculando or offline', async () => {
+    const detail = makeDetail({ updatedAtMs: 1_000 });
+    let resolveRefresh!: (resp: Response) => void;
+    let simCallCount = 0;
+
+    globalThis.fetch = vi.fn((url: string | URL | Request) => {
+      if (String(url).includes('/simulate')) {
+        simCallCount += 1;
+        if (simCallCount === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                opportunityId: detail.id,
+                investmentUsd: 1000,
+                buyQty: 100,
+                buyFeeUsd: 1,
+                sellTotalUsd: 1050,
+                sellFeeUsd: 1.05,
+                withdrawFeeUsd: 1,
+                grossProfitUsd: 50,
+                netProfitUsd: 46.95,
+                netProfitPct: 4.695,
+                executable: true,
+                infeasibleReason: null,
+                estimatedFees: false,
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return new Promise<Response>((resolve) => {
+          resolveRefresh = resolve;
+        });
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    }) as unknown as typeof fetch;
+
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={detail} />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    });
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
+      </I18nextProvider>,
+    );
+
+    // Must remain VWAP Servidor both before and while refresh fetch is in flight
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    expect(screen.getByTestId('calculator-mode-badge')).not.toHaveTextContent('Calculando...');
+    await waitFor(() => expect(simCallCount).toBe(2));
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent('OPERAÇÃO VIÁVEL');
+
+    resolveRefresh(
+      new Response(
+        JSON.stringify({
+          opportunityId: detail.id,
+          investmentUsd: 1000,
+          buyQty: 100,
+          buyFeeUsd: 1,
+          sellTotalUsd: 1055,
+          sellFeeUsd: 1.055,
+          withdrawFeeUsd: 1,
+          grossProfitUsd: 55,
+          netProfitUsd: 51.945,
+          netProfitPct: 5.1945,
+          executable: true,
+          infeasibleReason: null,
+          estimatedFees: false,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-net-usd')).toHaveTextContent('+$51.95');
+    });
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+  });
+
+  it('preserves previous good server result on transient 500 during silent updatedAtMs refresh', async () => {
+    const detail = makeDetail({ updatedAtMs: 1_000 });
+    let simCallCount = 0;
+
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('/simulate')) {
+        simCallCount += 1;
+        if (simCallCount === 1) {
+          return new Response(
+            JSON.stringify({
+              opportunityId: detail.id,
+              investmentUsd: 1000,
+              buyQty: 100,
+              buyFeeUsd: 1,
+              sellTotalUsd: 1050,
+              sellFeeUsd: 1.05,
+              withdrawFeeUsd: 1,
+              grossProfitUsd: 50,
+              netProfitUsd: 46.95,
+              netProfitPct: 4.695,
+              executable: true,
+              infeasibleReason: null,
+              estimatedFees: false,
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(null, { status: 500 });
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={detail} />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    });
+    expect(screen.getByTestId('calculator-net-usd')).toHaveTextContent('+$46.95');
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => expect(simCallCount).toBe(2));
+    // Give microtask queue time to process 500 response
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    expect(screen.getByTestId('calculator-net-usd')).toHaveTextContent('+$46.95');
+    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent('OPERAÇÃO VIÁVEL');
+  });
+
+  it('rejects malformed/NaN simulation responses into offline fallback', async () => {
+    const detail = makeDetail();
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).includes('/simulate')) {
+        return new Response(
+          JSON.stringify({
+            opportunityId: detail.id,
+            investmentUsd: 1000,
+            buyQty: 100,
+            buyFeeUsd: 1,
+            sellTotalUsd: 1050,
+            sellFeeUsd: 1.05,
+            withdrawFeeUsd: 1,
+            grossProfitUsd: 50,
+            netProfitUsd: null, // serialized NaN / malformed
+            netProfitPct: 4.695,
+            executable: true,
+            infeasibleReason: null,
+            estimatedFees: false,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(null, { status: 404 });
+    }) as unknown as typeof fetch;
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={detail} />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent(
+        'Estimativa top-of-book (offline)',
+      );
+    });
+    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
+      'Estimativa offline — confirme no livro de ofertas antes de executar.',
+    );
   });
 
   it('renders CompatibleNetworksCard, ExchangeActionCards with external links, OrderBookPanel, and DepthSpreadTable', () => {
