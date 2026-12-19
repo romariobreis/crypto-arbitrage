@@ -11,13 +11,22 @@ interface BinanceBookTickerPayload {
   data?: BinanceBookTickerPayload;
 }
 
+const BINANCE_PAIR_PATTERN = /^[A-Z0-9]+-(USDT|USDC)$/;
+const BINANCE_MAX_COMBINED_STREAMS = 1024;
+
 export class BinanceWsConnector extends BaseWsConnector {
   readonly exchange = 'binance' as const;
   private readonly pairs: readonly string[];
 
   constructor(pairs: readonly string[] = DEFAULT_SUBSCRIBED_PAIRS) {
     super();
-    this.pairs = pairs.filter((pair) => pair.endsWith('-USDT') || pair.endsWith('-USDC'));
+    this.pairs = [...new Set(pairs.filter((pair) => BINANCE_PAIR_PATTERN.test(pair)))].slice(
+      0,
+      BINANCE_MAX_COMBINED_STREAMS,
+    );
+    if (this.pairs.length === 0) {
+      throw new Error('BinanceWsConnector requires at least one valid USDT/USDC pair');
+    }
   }
 
   protected getWsUrl(): string {

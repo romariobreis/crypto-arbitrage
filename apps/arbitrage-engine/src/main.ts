@@ -97,7 +97,7 @@ async function bootstrap(): Promise<void> {
 
   const sweepTimer = setInterval(() => {
     void evaluator.sweepStalePairs().catch((err) => {
-      console.warn('[StaleSweep] error:', (err as Error).message);
+      console.warn('[StaleSweep] error:', err instanceof Error ? err.message : String(err));
     });
   }, STALE_SWEEP_INTERVAL_MS);
   sweepTimer.unref?.();
