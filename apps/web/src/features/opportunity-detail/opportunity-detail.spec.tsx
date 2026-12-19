@@ -121,13 +121,15 @@ describe('OpportunityDetail components & page', () => {
       </I18nextProvider>,
     );
 
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent(
+        'Estimativa top-of-book (offline)',
+      );
+    });
     expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
       'Estimativa offline — confirme no livro de ofertas antes de executar.',
     );
     expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent('OPERAÇÃO VIÁVEL');
-    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent(
-      'Estimativa top-of-book (offline)',
-    );
 
     await user.click(screen.getByTestId('calculator-preset-5000'));
     expect(screen.getByTestId('calculator-input')).toHaveValue(5000);
@@ -158,10 +160,101 @@ describe('OpportunityDetail components & page', () => {
         />
       </I18nextProvider>,
     );
-    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
+        'Estimativa offline — confirme no livro de ofertas antes de executar.',
+      );
+    });
+    expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent('OPERAÇÃO VIÁVEL');
+  });
+
+  it('shows Calculando... without amber offline flash when changing preset while simulation is pending', async () => {
+    const detail = makeDetail();
+    const user = userEvent.setup();
+    let resolveSecondSim!: (resp: Response) => void;
+    let simCallCount = 0;
+
+    globalThis.fetch = vi.fn((url: string | URL | Request) => {
+      if (String(url).includes('/simulate')) {
+        simCallCount += 1;
+        if (simCallCount === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                opportunityId: detail.id,
+                investmentUsd: 1000,
+                buyQty: 100,
+                buyFeeUsd: 1,
+                sellTotalUsd: 1050,
+                sellFeeUsd: 1.05,
+                withdrawFeeUsd: 1,
+                grossProfitUsd: 50,
+                netProfitUsd: 46.95,
+                netProfitPct: 4.695,
+                executable: true,
+                infeasibleReason: null,
+                estimatedFees: false,
+              }),
+              { status: 200 },
+            ),
+          );
+        }
+        return new Promise<Response>((resolve) => {
+          resolveSecondSim = resolve;
+        });
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    }) as unknown as typeof fetch;
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={detail} />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    });
+
+    await user.click(screen.getByTestId('calculator-preset-5000'));
+
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('Calculando...');
+    expect(screen.getByTestId('calculator-mode-badge')).not.toHaveTextContent(
+      'Estimativa top-of-book (offline)',
+    );
+    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent('Calculando...');
+    expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent(
       'Estimativa offline — confirme no livro de ofertas antes de executar.',
     );
-    expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent('OPERAÇÃO VIÁVEL');
+
+    await waitFor(() => expect(simCallCount).toBe(2));
+    expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('Calculando...');
+
+    resolveSecondSim(
+      new Response(
+        JSON.stringify({
+          opportunityId: detail.id,
+          investmentUsd: 5000,
+          buyQty: 500,
+          buyFeeUsd: 5,
+          sellTotalUsd: 5250,
+          sellFeeUsd: 5.25,
+          withdrawFeeUsd: 1,
+          grossProfitUsd: 250,
+          netProfitUsd: 238.75,
+          netProfitPct: 4.775,
+          executable: true,
+          infeasibleReason: null,
+          estimatedFees: false,
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent('VWAP Servidor');
+    });
+    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent('OPERAÇÃO VIÁVEL');
   });
 
   it('switches NetProfitCalculator badge to server VWAP when simulateProfit resolves', async () => {

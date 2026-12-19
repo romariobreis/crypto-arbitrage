@@ -1,5 +1,19 @@
 import { type NormalizedTickEvent } from '@arb/contracts';
-import { BaseWsConnector, DEFAULT_SUBSCRIBED_PAIRS } from './base-ws.connector.js';
+import { BaseWsConnector } from './base-ws.connector.js';
+
+export const DEFAULT_COINBASE_PAIRS = [
+  'BTC-USD',
+  'ETH-USD',
+  'SOL-USD',
+  'XRP-USD',
+  'DOGE-USD',
+  'ADA-USD',
+  'AVAX-USD',
+  'LINK-USD',
+  'BTC-USDT',
+  'ETH-USDT',
+  'SOL-USDT',
+] as const;
 
 interface CoinbaseExchangeTicker {
   type?: unknown;
@@ -33,7 +47,7 @@ export class CoinbaseWsConnector extends BaseWsConnector {
   readonly exchange = 'coinbase' as const;
   private readonly pairs: readonly string[];
 
-  constructor(pairs: readonly string[] = DEFAULT_SUBSCRIBED_PAIRS) {
+  constructor(pairs: readonly string[] = DEFAULT_COINBASE_PAIRS) {
     super();
     this.pairs = pairs;
   }

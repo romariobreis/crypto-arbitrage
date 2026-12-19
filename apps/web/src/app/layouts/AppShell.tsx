@@ -118,16 +118,15 @@ export function AppShell({ children }: AppShellProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            <select
+            <button
+              type="button"
               data-testid="locale-toggle"
               aria-label={t('common.language')}
-              value={currentLocale}
-              onChange={(e) => handleLocaleChange(e.target.value as SupportedLocale)}
-              className="h-8 rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:border-[var(--accent-indigo)]"
+              onClick={() => handleLocaleChange(currentLocale === 'en' ? 'pt-BR' : 'en')}
+              className="h-8 px-2.5 inline-flex items-center justify-center rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-indigo)] cursor-pointer transition-colors"
             >
-              <option value="pt-BR">{t('nav.languagePtBr')}</option>
-              <option value="en">{t('nav.languageEn')}</option>
-            </select>
+              {currentLocale === 'en' ? t('nav.languageEn') : t('nav.languagePtBr')}
+            </button>
 
             <button
               type="button"

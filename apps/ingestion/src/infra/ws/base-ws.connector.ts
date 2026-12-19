@@ -120,6 +120,15 @@ export abstract class BaseWsConnector implements MarketDataSourcePort {
     return false;
   }
 
+  protected parseRawFrame(
+    data: WebSocket.RawData,
+    isBinary: boolean,
+  ): NormalizedTickEvent[] | null {
+    void data;
+    void isBinary;
+    return null;
+  }
+
   protected sendRaw(payload: string | object): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(typeof payload === 'string' ? payload : JSON.stringify(payload));
@@ -212,8 +221,16 @@ export abstract class BaseWsConnector implements MarketDataSourcePort {
     let url: string;
     try {
       url = await this.getWsUrl();
-    } catch {
+    } catch (err) {
       this.errorCount += 1;
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'ws getWsUrl failed',
+          exchange: this.exchange,
+          error: err instanceof Error ? err.message : String(err),
+        }),
+      );
       this.scheduleReconnect();
       return;
     }
@@ -244,6 +261,14 @@ export abstract class BaseWsConnector implements MarketDataSourcePort {
       if (this.shouldIgnoreRawFrame(data, isBinary)) {
         return;
       }
+      const rawTicks = this.parseRawFrame(data, isBinary);
+      if (rawTicks !== null) {
+        for (const tick of rawTicks) {
+          this.lastTickAtMs = tick.timestampMs;
+          this.onTickCallback?.(tick);
+        }
+        return;
+      }
       const text = typeof data === 'string' ? data : data.toString('utf8');
       if (text === 'pong' || text === 'ping') {
         if (text === 'ping' && socket.readyState === WebSocket.OPEN) {
@@ -264,13 +289,32 @@ export abstract class BaseWsConnector implements MarketDataSourcePort {
       }
     });
 
-    socket.on('error', () => {
+    socket.on('error', (err: Error) => {
       this.errorCount += 1;
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          msg: 'ws socket error',
+          exchange: this.exchange,
+          error: err.message,
+        }),
+      );
     });
 
-    socket.on('close', () => {
+    socket.on('close', (code: number, reason: Buffer) => {
       this.clearHeartbeat();
       this.wsState = 'disconnected';
+      if (code !== 1000) {
+        console.warn(
+          JSON.stringify({
+            level: 'warn',
+            msg: 'ws unexpected close',
+            exchange: this.exchange,
+            code,
+            reason: reason.toString('utf8'),
+          }),
+        );
+      }
       if (!this.stopped) {
         this.reconnectCount += 1;
         this.scheduleReconnect();

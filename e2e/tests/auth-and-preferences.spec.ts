@@ -35,7 +35,7 @@ test.describe('Auth and user preferences persistence', () => {
     // Toggle pt-BR -> en and await PATCH /v1/users/me/preferences (200)
     const [localeEnRes] = await Promise.all([
       page.waitForResponse(isPreferencesPatch),
-      localeToggle.selectOption('en'),
+      localeToggle.click(),
     ]);
     expect(localeEnRes.status()).toBe(200);
     await expect(page.getByTestId('logout-button')).toContainText('Sign out');
@@ -66,7 +66,7 @@ test.describe('Auth and user preferences persistence', () => {
 
     const [localePtRes] = await Promise.all([
       page.waitForResponse(isPreferencesPatch),
-      localeToggle.selectOption('pt-BR'),
+      localeToggle.click(),
     ]);
     expect(localePtRes.status()).toBe(200);
     await expect(page.getByTestId('logout-button')).toContainText('Sair');

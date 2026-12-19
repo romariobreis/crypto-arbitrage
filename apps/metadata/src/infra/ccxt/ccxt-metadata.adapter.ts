@@ -46,9 +46,20 @@ export interface CcxtTradingFeeEntry {
 }
 
 export interface CcxtExchangeClient {
-  has?: Record<string, unknown>;
+  has?: {
+    fetchTradingFees?: boolean;
+    fetchTradingFee?: boolean;
+    [key: string]: unknown;
+  };
+  fees?: {
+    trading?: {
+      taker?: number;
+    };
+  };
+  loadMarkets?(): Promise<unknown>;
   fetchCurrencies(): Promise<Record<string, CcxtCurrencyEntry>>;
   fetchTradingFees?(): Promise<Record<string, CcxtTradingFeeEntry>>;
+  fetchTradingFee?(symbol: string): Promise<CcxtTradingFeeEntry>;
 }
 
 export type CcxtExchangeFactory = (
@@ -74,7 +85,7 @@ export const CCXT_EXCHANGE_MAP: Record<ExchangeId, string> = {
   okx: 'okx',
   bybit: 'bybit',
   gateio: 'gate',
-  coinbase: 'coinbaseexchange',
+  coinbase: 'coinbase',
   bitget: 'bitget',
   kraken: 'kraken',
   kucoin: 'kucoin',
@@ -109,7 +120,7 @@ function defaultCcxtFactory(
 
   const config: Record<string, unknown> = {
     enableRateLimit: true,
-    timeout: 9000,
+    timeout: 20000,
   };
   if (credentials.apiKey && credentials.secret) {
     config.apiKey = credentials.apiKey;
@@ -196,12 +207,34 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     const hasCredentials = Boolean(credentials.apiKey && credentials.secret);
     const client = this.getOrCreateClient(exchange, credentials);
 
-    const canFetchFees = hasCredentials && typeof client.fetchTradingFees === 'function';
+    if (typeof client.loadMarkets === 'function') {
+      await client.loadMarkets();
+    }
+
+    const supportsPlural =
+      hasCredentials &&
+      (client.has
+        ? Boolean(client.has.fetchTradingFees)
+        : typeof client.fetchTradingFees === 'function') &&
+      typeof client.fetchTradingFees === 'function';
+    const supportsSingular =
+      hasCredentials &&
+      !supportsPlural &&
+      Boolean(client.has?.fetchTradingFee) &&
+      typeof client.fetchTradingFee === 'function';
+
+    const feesPromise: Promise<
+      Record<string, CcxtTradingFeeEntry> | CcxtTradingFeeEntry | undefined
+    > =
+      supportsPlural && client.fetchTradingFees
+        ? client.fetchTradingFees()
+        : supportsSingular
+          ? this.fetchSingleTradingFee(client)
+          : Promise.resolve(undefined);
+
     const [currenciesResult, feesResult] = await Promise.allSettled([
       client.fetchCurrencies(),
-      canFetchFees && client.fetchTradingFees
-        ? client.fetchTradingFees()
-        : Promise.resolve(undefined),
+      feesPromise,
     ]);
 
     if (currenciesResult.status === 'rejected') {
@@ -215,9 +248,11 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
 
     let takerFeeRate = DEFAULT_TAKER_RATE;
     let takerFeeEstimated = true;
-    if (canFetchFees) {
+    if (supportsPlural) {
       if (feesResult.status === 'fulfilled') {
-        const medianFee = extractMedianTakerFee(feesResult.value);
+        const medianFee = extractMedianTakerFee(
+          feesResult.value as Record<string, CcxtTradingFeeEntry> | undefined,
+        );
         if (medianFee !== null) {
           takerFeeRate = medianFee;
           takerFeeEstimated = false;
@@ -231,6 +266,31 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           exchange,
           reason: message,
         });
+      }
+    } else if (supportsSingular) {
+      if (feesResult.status === 'fulfilled') {
+        const fee = feesResult.value as CcxtTradingFeeEntry | undefined;
+        if (typeof fee?.taker === 'number' && Number.isFinite(fee.taker) && fee.taker >= 0) {
+          takerFeeRate = fee.taker;
+          takerFeeEstimated = false;
+        }
+      } else {
+        const message =
+          feesResult.reason instanceof Error
+            ? feesResult.reason.message
+            : String(feesResult.reason);
+        this.logger.warn('fetchTradingFee failed; using default taker rate', {
+          exchange,
+          reason: message,
+        });
+      }
+    }
+
+    if (takerFeeEstimated && hasCredentials) {
+      const staticTaker = client.fees?.trading?.taker;
+      if (typeof staticTaker === 'number' && Number.isFinite(staticTaker) && staticTaker >= 0) {
+        takerFeeRate = staticTaker;
+        takerFeeEstimated = true;
       }
     }
 
@@ -261,6 +321,30 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     return snapshots;
   }
 
+  private async fetchSingleTradingFee(
+    client: CcxtExchangeClient,
+  ): Promise<CcxtTradingFeeEntry | undefined> {
+    const fetchTradingFee = client.fetchTradingFee;
+    if (!fetchTradingFee) {
+      return undefined;
+    }
+    let lastError: unknown;
+    for (const symbol of ['BTC/USDT', 'BTC/USD'] as const) {
+      try {
+        const fee = await fetchTradingFee.call(client, symbol);
+        if (typeof fee?.taker === 'number' && Number.isFinite(fee.taker) && fee.taker >= 0) {
+          return fee;
+        }
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (lastError !== undefined) {
+      throw lastError;
+    }
+    return undefined;
+  }
+
   private mapNetworks(currency: CcxtCurrencyEntry): {
     networks: NetworkMetadata[];
     hasMissingWithdrawFee: boolean;
@@ -281,7 +365,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
         const hasNetFee = typeof net.fee === 'number' && Number.isFinite(net.fee) && net.fee >= 0;
         const hasCurrencyFee =
           typeof currency.fee === 'number' && Number.isFinite(currency.fee) && currency.fee >= 0;
-        if (!hasNetFee && !hasCurrencyFee) {
+        if (withdrawEnabled && !hasNetFee && !hasCurrencyFee) {
           hasMissingWithdrawFee = true;
         }
         const withdrawFee = hasNetFee

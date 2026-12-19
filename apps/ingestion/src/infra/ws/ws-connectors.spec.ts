@@ -162,21 +162,172 @@ describe('WS Connectors (Batch 1 & Batch 2)', () => {
       });
     });
 
-    it('MEXC uses wbs-api.mexc.com/ws and ignores non-JSON/binary frames without throwing', () => {
+    it('MEXC uses wbs-api.mexc.com/ws, subscribes to pb bookTicker, and decodes binary protobuf', () => {
       const connector = new MexcWsConnector();
       const url = (connector as unknown as { getWsUrl: () => string }).getWsUrl();
       expect(url).toBe('wss://wbs-api.mexc.com/ws');
+
+      const msgs = (
+        connector as unknown as { getSubscribeMessages: () => Array<{ params: string[] }> }
+      ).getSubscribeMessages();
+      const params = msgs[0]!.params;
+      expect(
+        params.every((p) => p.startsWith('spot@public.aggre.bookTicker.v3.api.pb@100ms@')),
+      ).toBe(true);
+      expect(params.some((p) => p.endsWith('BTCUSD') || p.endsWith('ETHUSD'))).toBe(false);
 
       const shouldIgnore = (
         connector as unknown as {
           shouldIgnoreRawFrame: (data: Buffer | string, isBinary: boolean) => boolean;
         }
       ).shouldIgnoreRawFrame.bind(connector);
-
-      expect(shouldIgnore(Buffer.from([0x08, 0x01, 0x12]), true)).toBe(true);
+      expect(shouldIgnore(Buffer.from([0x08, 0x01, 0x12]), true)).toBe(false);
       expect(shouldIgnore('not-json-frame', false)).toBe(true);
       expect(shouldIgnore('{"c":"spot@public.bookTicker.v3.api@BTCUSDT"}', false)).toBe(false);
       expect(connector.parseMessage('not-json')).toEqual([]);
+
+      const encodeVarint = (val: bigint): Buffer => {
+        const bytes: number[] = [];
+        let v = val;
+        do {
+          let b = Number(v & 0x7fn);
+          v >>= 7n;
+          if (v > 0n) b |= 0x80;
+          bytes.push(b);
+        } while (v > 0n);
+        return Buffer.from(bytes);
+      };
+      const encodeStringField = (fieldNum: number, value: string): Buffer => {
+        const data = Buffer.from(value, 'utf8');
+        return Buffer.concat([
+          encodeVarint(BigInt((fieldNum << 3) | 2)),
+          encodeVarint(BigInt(data.length)),
+          data,
+        ]);
+      };
+      const encodeVarintField = (fieldNum: number, value: bigint): Buffer =>
+        Buffer.concat([encodeVarint(BigInt((fieldNum << 3) | 0)), encodeVarint(value)]);
+      const encodeSubmessage = (fieldNum: number, body: Buffer): Buffer =>
+        Buffer.concat([
+          encodeVarint(BigInt((fieldNum << 3) | 2)),
+          encodeVarint(BigInt(body.length)),
+          body,
+        ]);
+
+      const tickerBody = Buffer.concat([
+        encodeStringField(1, '95100.50'),
+        encodeStringField(2, '1.25'),
+        encodeStringField(3, '95101.20'),
+        encodeStringField(4, '0.75'),
+      ]);
+      const sendTime = 1734612832123n;
+      const wrapper = Buffer.concat([
+        encodeStringField(1, 'spot@public.aggre.bookTicker.v3.api.pb@100ms@BTCUSDT'),
+        encodeStringField(3, 'BTCUSDT'),
+        encodeVarintField(5, 1734612832100n),
+        encodeVarintField(6, sendTime),
+        encodeVarintField(99, 42n), // unknown varint field skipped safely
+        encodeSubmessage(315, tickerBody),
+      ]);
+
+      const parseRawFrame = (
+        connector as unknown as {
+          parseRawFrame: (data: Buffer, isBinary: boolean) => unknown[] | null;
+        }
+      ).parseRawFrame.bind(connector);
+
+      expect(parseRawFrame(Buffer.from('{}'), false)).toBeNull();
+      const ticks = parseRawFrame(wrapper, true);
+      expect(ticks).toHaveLength(1);
+      expect(ticks![0]).toMatchObject({
+        exchange: 'mexc',
+        pair: 'BTC-USDT',
+        bid: 95100.5,
+        bidQty: 1.25,
+        ask: 95101.2,
+        askQty: 0.75,
+        timestampMs: Number(sendTime),
+        source: 'ws_direct',
+      });
+    });
+
+    it('Bybit filters -USD pairs, chunks orderbook.1.* subscribe to <=10 args, and parses orderbook.1', () => {
+      const connector = new BybitWsConnector();
+      const msgs = (
+        connector as unknown as {
+          getSubscribeMessages: () => Array<{ op: string; args: string[] }>;
+        }
+      ).getSubscribeMessages();
+
+      expect(msgs.length).toBeGreaterThanOrEqual(2);
+      const allArgs = msgs.flatMap((m) => {
+        expect(m.op).toBe('subscribe');
+        expect(m.args.length).toBeLessThanOrEqual(10);
+        return m.args;
+      });
+      expect(allArgs.every((a) => a.startsWith('orderbook.1.'))).toBe(true);
+      expect(allArgs.some((a) => a.endsWith('BTCUSD') || a.endsWith('ETHUSD'))).toBe(false);
+
+      const ticks = connector.parseMessage({
+        topic: 'orderbook.1.BTCUSDT',
+        ts: 1734612832000,
+        data: {
+          s: 'BTCUSDT',
+          b: [['95000.1', '0.5']],
+          a: [['95000.9', '0.3']],
+        },
+      });
+      expect(ticks).toHaveLength(1);
+      expect(ticks[0]).toMatchObject({
+        exchange: 'bybit',
+        pair: 'BTC-USDT',
+        bid: 95000.1,
+        bidQty: 0.5,
+        ask: 95000.9,
+        askQty: 0.3,
+        timestampMs: 1734612832000,
+        source: 'ws_direct',
+      });
+    });
+
+    it('Coinbase defaults to Exchange-valid product_ids; Gate.io, Bitget, OKX filter out -USD pairs', () => {
+      const coinbase = new CoinbaseWsConnector();
+      const cbMsgs = (
+        coinbase as unknown as { getSubscribeMessages: () => Array<{ product_ids: string[] }> }
+      ).getSubscribeMessages();
+      expect(cbMsgs[0]?.product_ids).toEqual([
+        'BTC-USD',
+        'ETH-USD',
+        'SOL-USD',
+        'XRP-USD',
+        'DOGE-USD',
+        'ADA-USD',
+        'AVAX-USD',
+        'LINK-USD',
+        'BTC-USDT',
+        'ETH-USDT',
+        'SOL-USDT',
+      ]);
+
+      const gateio = new GateioWsConnector();
+      const gateMsgs = (
+        gateio as unknown as { getSubscribeMessages: () => Array<{ payload: string[] }> }
+      ).getSubscribeMessages();
+      expect(gateMsgs[0]?.payload.some((p) => p.endsWith('_USD'))).toBe(false);
+
+      const bitget = new BitgetWsConnector();
+      const bgMsgs = (
+        bitget as unknown as {
+          getSubscribeMessages: () => Array<{ args: Array<{ instId: string }> }>;
+        }
+      ).getSubscribeMessages();
+      expect(bgMsgs[0]?.args.some((a) => a.instId.endsWith('USD'))).toBe(false);
+
+      const okx = new OkxWsConnector();
+      const okxMsgs = (
+        okx as unknown as { getSubscribeMessages: () => Array<{ args: Array<{ instId: string }> }> }
+      ).getSubscribeMessages();
+      expect(okxMsgs[0]?.args.some((a) => a.instId.endsWith('-USD'))).toBe(false);
     });
   });
 });
