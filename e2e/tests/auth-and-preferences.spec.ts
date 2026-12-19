@@ -33,11 +33,13 @@ test.describe('Auth and user preferences persistence', () => {
     await expect(html).toHaveAttribute('data-theme', 'light');
 
     // Toggle pt-BR -> en and await PATCH /v1/users/me/preferences (200)
+    await expect(localeToggle).toContainText('BR Português');
     const [localeEnRes] = await Promise.all([
       page.waitForResponse(isPreferencesPatch),
       localeToggle.click(),
     ]);
     expect(localeEnRes.status()).toBe(200);
+    await expect(localeToggle).toContainText('US English');
     await expect(page.getByTestId('logout-button')).toContainText('Sign out');
     await expect(page.getByTestId('kpi-active-routes')).toContainText('ACTIVE ROUTES');
 
@@ -69,6 +71,7 @@ test.describe('Auth and user preferences persistence', () => {
       localeToggle.click(),
     ]);
     expect(localePtRes.status()).toBe(200);
+    await expect(localeToggle).toContainText('BR Português');
     await expect(page.getByTestId('logout-button')).toContainText('Sair');
     await expect(page.getByTestId('kpi-active-routes')).toContainText('ROTAS ATIVAS');
 
@@ -80,6 +83,11 @@ test.describe('Auth and user preferences persistence', () => {
     expect(logoutRes.status()).toBe(204);
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByTestId('login-submit')).toBeVisible();
+    await expect(page.getByTestId('google-login-button')).toBeVisible();
+    await expect(page.getByTestId('google-login-button')).toHaveAttribute(
+      'href',
+      /\/v1\/auth\/google/,
+    );
 
     await page.goto('/');
     await expect(page).toHaveURL(/\/login$/);

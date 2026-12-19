@@ -251,6 +251,39 @@ describe('WS Connectors (Batch 1 & Batch 2)', () => {
       });
     });
 
+    it.each([
+      ['empty buffer', Buffer.alloc(0)],
+      ['truncated varint', Buffer.from([0x08, 0x80])],
+      [
+        '10+ byte varint',
+        Buffer.from([0x08, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01]),
+      ],
+      ['length exceeding buffer', Buffer.from([0x0a, 0x10, 0x41])],
+      ['invalid wire type 3', Buffer.from([(1 << 3) | 3])],
+      ['invalid wire type 4', Buffer.from([(1 << 3) | 4])],
+      ['invalid wire type 7', Buffer.from([(1 << 3) | 7])],
+      [
+        'huge length varint',
+        Buffer.from([0x0a, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01]),
+      ],
+    ])('MEXC returns [] and increments error count on malformed protobuf: %s', (_label, buf) => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const connector = new MexcWsConnector();
+        const parseRawFrame = (
+          connector as unknown as {
+            parseRawFrame: (data: Buffer, isBinary: boolean) => unknown[] | null;
+          }
+        ).parseRawFrame.bind(connector);
+
+        expect(connector.getErrorCount()).toBe(0);
+        expect(parseRawFrame(buf, true)).toEqual([]);
+        expect(connector.getErrorCount()).toBe(1);
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
     it('Bybit filters -USD pairs, chunks orderbook.1.* subscribe to <=10 args, and parses orderbook.1', () => {
       const connector = new BybitWsConnector();
       const msgs = (
@@ -288,6 +321,47 @@ describe('WS Connectors (Batch 1 & Batch 2)', () => {
         timestampMs: 1734612832000,
         source: 'ws_direct',
       });
+    });
+
+    it('Bybit chunks 0, 10, and 11 pairs properly and ignores single-sided orderbook.1 deltas', () => {
+      const makePairs = (count: number): string[] =>
+        Array.from({ length: count }, (_, i) => `PAIR${i}-USDT`);
+
+      const getMsgs = (c: BybitWsConnector): Array<{ op: string; args: string[] }> =>
+        (
+          c as unknown as {
+            getSubscribeMessages: () => Array<{ op: string; args: string[] }>;
+          }
+        ).getSubscribeMessages();
+
+      const msgs0 = getMsgs(new BybitWsConnector(makePairs(0)));
+      expect(msgs0).toHaveLength(0);
+
+      const msgs10 = getMsgs(new BybitWsConnector(makePairs(10)));
+      expect(msgs10).toHaveLength(1);
+      expect(msgs10[0]!.args).toHaveLength(10);
+
+      const msgs11 = getMsgs(new BybitWsConnector(makePairs(11)));
+      expect(msgs11).toHaveLength(2);
+      expect(msgs11[0]!.args).toHaveLength(10);
+      expect(msgs11[1]!.args).toHaveLength(1);
+      expect(msgs11.flatMap((m) => m.args)).toHaveLength(11);
+
+      const connector = new BybitWsConnector();
+      expect(
+        connector.parseMessage({
+          topic: 'orderbook.1.BTCUSDT',
+          ts: 1734612832000,
+          data: { s: 'BTCUSDT', b: [], a: [['95000.9', '0.3']] },
+        }),
+      ).toEqual([]);
+      expect(
+        connector.parseMessage({
+          topic: 'orderbook.1.BTCUSDT',
+          ts: 1734612832000,
+          data: { s: 'BTCUSDT', b: [['95000.1', '0.5']], a: [] },
+        }),
+      ).toEqual([]);
     });
 
     it('Coinbase defaults to Exchange-valid product_ids; Gate.io, Bitget, OKX filter out -USD pairs', () => {

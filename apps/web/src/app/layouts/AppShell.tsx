@@ -121,11 +121,13 @@ export function AppShell({ children }: AppShellProps) {
             <button
               type="button"
               data-testid="locale-toggle"
-              aria-label={t('common.language')}
+              aria-label={`${currentLocale === 'en' ? t('nav.languageEn') : t('nav.languagePtBr')} — ${t('common.language')}`}
               onClick={() => handleLocaleChange(currentLocale === 'en' ? 'pt-BR' : 'en')}
               className="h-8 px-2.5 inline-flex items-center justify-center rounded-lg border border-[var(--control-border)] bg-[var(--bg-elevated)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent-indigo)] cursor-pointer transition-colors"
             >
-              {currentLocale === 'en' ? t('nav.languageEn') : t('nav.languagePtBr')}
+              <span lang={currentLocale === 'en' ? 'en' : 'pt-BR'}>
+                {currentLocale === 'en' ? t('nav.languageEn') : t('nav.languagePtBr')}
+              </span>
             </button>
 
             <button

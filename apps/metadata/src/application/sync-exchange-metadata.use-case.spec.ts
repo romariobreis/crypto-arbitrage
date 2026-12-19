@@ -331,4 +331,97 @@ describe('SyncExchangeMetadataUseCase', () => {
     const summary = await useCase.execute();
     expect(summary.preservedCount).toBe(1);
   });
+
+  it('sanitizes URLs and truncates error messages longer than 200 chars', async () => {
+    const { clock } = createFakeClock(50_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+    const logger = createNoopLogger();
+
+    const longDetail = 'x'.repeat(240);
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async () => {
+        throw new Error(
+          `Request failed at https://api.binance.com/sapi/v1/capital/config/getall?signature=secret   ${longDetail}`,
+        );
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      logger,
+      { exchanges: ['binance'] },
+    );
+
+    const summary = await useCase.execute();
+    const result = summary.results[0];
+
+    expect(result?.outcome).toBe('fallback');
+    expect(result?.error).toContain('[url]');
+    expect(result?.error).not.toContain('https://');
+    expect(result?.error).not.toContain('signature=secret');
+    expect(result?.error?.length).toBeLessThanOrEqual(200);
+    expect(result?.error?.endsWith('...')).toBe(true);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Applied conservative fallback metadata',
+      expect.objectContaining({
+        exchange: 'binance',
+        reason: result?.error,
+      }),
+    );
+  });
+
+  it('catches errors thrown inside handleExchangeFailure without crashing execute', async () => {
+    const { clock } = createFakeClock(60_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const logger = createNoopLogger();
+
+    const fallback: ConservativeFallbackProviderPort = {
+      buildFallbackSnapshots: vi.fn(() => {
+        throw new Error('fallback boom https://internal.example/path');
+      }),
+    };
+
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => {
+        if (exchange === 'binance') {
+          throw new Error('upstream down');
+        }
+        return [makeSnapshot(exchange, 'USDT', clock.nowMs())];
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      logger,
+      { exchanges: ['binance', 'okx'] },
+    );
+
+    const summary = await useCase.execute();
+
+    expect(summary.liveCount).toBe(1);
+    expect(summary.fallbackCount).toBe(1);
+    const binanceResult = summary.results.find((r) => r.exchange === 'binance');
+    expect(binanceResult).toEqual({
+      exchange: 'binance',
+      outcome: 'fallback',
+      coinCount: 0,
+      error: 'upstream down',
+    });
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Failed to handle exchange metadata failure',
+      expect.objectContaining({
+        exchange: 'binance',
+        reason: 'fallback boom [url]',
+      }),
+    );
+  });
 });

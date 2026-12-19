@@ -117,6 +117,9 @@ function decodeBookTicker(buf: Buffer): DecodedBookTicker {
 }
 
 export function decodeMexcPushWrapper(buf: Buffer): DecodedMexcWrapper | null {
+  if (buf.length === 0) {
+    return null;
+  }
   const out: DecodedMexcWrapper = {};
   let offset = 0;
   while (offset < buf.length) {
@@ -184,7 +187,11 @@ export class MexcWsConnector extends BaseWsConnector {
       return null;
     }
     const decoded = decodeMexcPushWrapper(toBuffer(data));
-    if (!decoded?.symbol || !decoded.bookTicker) {
+    if (decoded === null) {
+      this.recordDecodeError('Undecodable MEXC binary protobuf frame');
+      return [];
+    }
+    if (!decoded.symbol || !decoded.bookTicker) {
       return [];
     }
     const tick = this.buildTick({

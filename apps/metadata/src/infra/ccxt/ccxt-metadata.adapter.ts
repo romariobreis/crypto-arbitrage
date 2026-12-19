@@ -94,6 +94,18 @@ export const CCXT_EXCHANGE_MAP: Record<ExchangeId, string> = {
 };
 
 const COIN_CODE_REGEX = /^[A-Z0-9]+$/;
+const MAX_ERROR_MESSAGE_LENGTH = 200;
+
+export function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const cleaned = raw
+    .replace(/https?:\/\/\S+/gi, '[url]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length > MAX_ERROR_MESSAGE_LENGTH
+    ? `${cleaned.slice(0, MAX_ERROR_MESSAGE_LENGTH - 3)}...`
+    : cleaned;
+}
 
 export function readExchangeCredentials(
   exchange: ExchangeId,
@@ -120,7 +132,7 @@ function defaultCcxtFactory(
 
   const config: Record<string, unknown> = {
     enableRateLimit: true,
-    timeout: 20000,
+    timeout: 12000,
   };
   if (credentials.apiKey && credentials.secret) {
     config.apiKey = credentials.apiKey;
@@ -208,7 +220,14 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     const client = this.getOrCreateClient(exchange, credentials);
 
     if (typeof client.loadMarkets === 'function') {
-      await client.loadMarkets();
+      try {
+        await client.loadMarkets();
+      } catch (error: unknown) {
+        this.logger.warn('loadMarkets failed; continuing with fetchCurrencies', {
+          exchange,
+          reason: sanitizeErrorMessage(error),
+        });
+      }
     }
 
     const supportsPlural =
@@ -258,13 +277,9 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           takerFeeEstimated = false;
         }
       } else {
-        const message =
-          feesResult.reason instanceof Error
-            ? feesResult.reason.message
-            : String(feesResult.reason);
         this.logger.warn('fetchTradingFees failed; using default taker rate', {
           exchange,
-          reason: message,
+          reason: sanitizeErrorMessage(feesResult.reason),
         });
       }
     } else if (supportsSingular) {
@@ -275,13 +290,9 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           takerFeeEstimated = false;
         }
       } else {
-        const message =
-          feesResult.reason instanceof Error
-            ? feesResult.reason.message
-            : String(feesResult.reason);
         this.logger.warn('fetchTradingFee failed; using default taker rate', {
           exchange,
-          reason: message,
+          reason: sanitizeErrorMessage(feesResult.reason),
         });
       }
     }
@@ -400,6 +411,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     }
 
     const active = currency.active ?? true;
+    const withdrawEnabled = active && (currency.withdraw ?? true);
     const hasCurrencyFee =
       typeof currency.fee === 'number' && Number.isFinite(currency.fee) && currency.fee >= 0;
 
@@ -409,7 +421,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           network: this.normalizer.normalize(fallbackCode),
           rawNetwork: fallbackCode,
           depositEnabled: active && (currency.deposit ?? true),
-          withdrawEnabled: active && (currency.withdraw ?? true),
+          withdrawEnabled,
           withdrawFee: hasCurrencyFee ? (currency.fee as number) : 0,
           minWithdraw:
             typeof currency.limits?.withdraw?.min === 'number' &&
@@ -420,7 +432,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           confirmations: null,
         },
       ],
-      hasMissingWithdrawFee: !hasCurrencyFee,
+      hasMissingWithdrawFee: withdrawEnabled && !hasCurrencyFee,
     };
   }
 }

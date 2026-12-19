@@ -11,8 +11,21 @@ import {
 
 export const DEFAULT_METADATA_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 export const DEFAULT_MAX_CONCURRENCY = 4;
-export const DEFAULT_EXCHANGE_TIMEOUT_MS = 25_000;
+export const DEFAULT_EXCHANGE_TIMEOUT_MS = 30_000;
 export const DEFAULT_SNAPSHOT_PRESERVATION_MS = 60 * 60 * 1000;
+
+const MAX_ERROR_MESSAGE_LENGTH = 200;
+
+function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const cleaned = raw
+    .replace(/https?:\/\/\S+/gi, '[url]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned.length > MAX_ERROR_MESSAGE_LENGTH
+    ? `${cleaned.slice(0, MAX_ERROR_MESSAGE_LENGTH - 3)}...`
+    : cleaned;
+}
 
 export interface SyncExchangeMetadataOptions {
   exchanges?: readonly ExchangeId[];
@@ -132,8 +145,21 @@ export class SyncExchangeMetadataUseCase {
       });
       return { exchange, outcome: 'live', coinCount: snapshots.length };
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      return this.handleExchangeFailure(exchange, message);
+      const message = sanitizeErrorMessage(error);
+      try {
+        return await this.handleExchangeFailure(exchange, message);
+      } catch (fallbackError: unknown) {
+        this.logger.warn('Failed to handle exchange metadata failure', {
+          exchange,
+          reason: sanitizeErrorMessage(fallbackError),
+        });
+        return {
+          exchange,
+          outcome: 'fallback',
+          coinCount: 0,
+          error: message,
+        };
+      }
     }
   }
 
