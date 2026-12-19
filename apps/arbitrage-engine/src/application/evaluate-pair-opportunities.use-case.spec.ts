@@ -331,4 +331,83 @@ describe('EvaluatePairOpportunitiesUseCase', () => {
     useCase2.stop();
     useCase3.stop();
   });
+
+  it('sweepStalePairs evicts pairs exceeding maxAgeMs and publishes empty array for removal', async () => {
+    let now = 1_700_000_000_000;
+    const staleTickTime = now;
+    const getTicksForPair = vi
+      .fn()
+      .mockImplementation(async () => [
+        makeTick('okx', 9.95, 10.0, staleTickTime),
+        makeTick('gateio', 10.5, 10.55, staleTickTime),
+      ]);
+    const publishPairOpportunities = vi.fn().mockResolvedValue(undefined);
+
+    const useCase = new EvaluatePairOpportunitiesUseCase(
+      { getTicksForPair, getMetadata: vi.fn().mockResolvedValue(null) },
+      new RouteEvaluatorService(),
+      new ArbitrageCalculatorService({
+        referenceNotionalUsd: 1000,
+        defaultTakerRate: 0.001,
+        defaultWithdrawalUsd: 5,
+      }),
+      makeDisabledDepth(() => now),
+      { publishPairOpportunities },
+      { debounceMs: 10, nowMs: () => now },
+    );
+
+    await useCase.evaluatePairNow('ENS-USDT');
+    expect(useCase.getAllActiveOpportunities()).toHaveLength(1);
+    expect(publishPairOpportunities).toHaveBeenCalledTimes(1);
+
+    // Advance beyond default 45_000ms maxAgeMs (and beyond RouteEvaluator maxStalenessMs)
+    now += 60_000;
+
+    const swept = await useCase.sweepStalePairs();
+    expect(swept).toBe(1);
+    expect(useCase.getAllActiveOpportunities()).toHaveLength(0);
+    expect(publishPairOpportunities).toHaveBeenCalledTimes(2);
+    expect(publishPairOpportunities).toHaveBeenLastCalledWith('ENS-USDT', []);
+
+    useCase.stop();
+    expect(await useCase.sweepStalePairs()).toBe(0);
+  });
+
+  it('sweepStalePairs leaves fresh pairs within maxAgeMs untouched', async () => {
+    let now = 1_700_000_000_000;
+    const getTicksForPair = vi
+      .fn()
+      .mockImplementation(async () => [
+        makeTick('okx', 9.95, 10.0, now),
+        makeTick('gateio', 10.5, 10.55, now),
+      ]);
+    const publishPairOpportunities = vi.fn().mockResolvedValue(undefined);
+
+    const useCase = new EvaluatePairOpportunitiesUseCase(
+      { getTicksForPair, getMetadata: vi.fn().mockResolvedValue(null) },
+      new RouteEvaluatorService(),
+      new ArbitrageCalculatorService({
+        referenceNotionalUsd: 1000,
+        defaultTakerRate: 0.001,
+        defaultWithdrawalUsd: 5,
+      }),
+      makeDisabledDepth(() => now),
+      { publishPairOpportunities },
+      { debounceMs: 10, nowMs: () => now },
+    );
+
+    await useCase.evaluatePairNow('ENS-USDT');
+    expect(useCase.getAllActiveOpportunities()).toHaveLength(1);
+    expect(publishPairOpportunities).toHaveBeenCalledTimes(1);
+
+    // Exactly at maxAgeMs boundary -> still fresh (not > maxAgeMs)
+    now += 45_000;
+
+    const swept = await useCase.sweepStalePairs();
+    expect(swept).toBe(0);
+    expect(useCase.getAllActiveOpportunities()).toHaveLength(1);
+    expect(publishPairOpportunities).toHaveBeenCalledTimes(1);
+
+    useCase.stop();
+  });
 });

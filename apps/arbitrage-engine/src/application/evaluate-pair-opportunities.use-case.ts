@@ -174,6 +174,25 @@ export class EvaluatePairOpportunitiesUseCase {
     return all;
   }
 
+  async sweepStalePairs(maxAgeMs = 45_000): Promise<number> {
+    if (this.stopped) return 0;
+
+    const nowMs = this.config.nowMs();
+    const stalePairs: string[] = [];
+
+    for (const [pair, opps] of this.latestOpportunitiesByPair.entries()) {
+      if (opps.length > 0 && opps.every((opp) => nowMs - opp.updatedAtMs > maxAgeMs)) {
+        stalePairs.push(pair);
+      }
+    }
+
+    for (const pair of stalePairs) {
+      await this.evaluatePairNow(pair);
+    }
+
+    return stalePairs.length;
+  }
+
   stop(): void {
     this.stopped = true;
     for (const timer of this.pendingTimers.values()) {

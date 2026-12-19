@@ -14,6 +14,8 @@ import { RedisMarketStateReaderAdapter } from './infra/redis/redis-market-state-
 import { RedisOpportunityPublisherAdapter } from './infra/redis/redis-opportunity-publisher.adapter.js';
 import { RedisTickSubscriberAdapter } from './infra/redis/redis-tick-subscriber.adapter.js';
 
+const STALE_SWEEP_INTERVAL_MS = 15_000;
+
 const EngineEnvSchema = z.object({
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
   DATABASE_URL: z.string().optional(),
@@ -93,6 +95,13 @@ async function bootstrap(): Promise<void> {
 
   await tickSubscriber.start();
 
+  const sweepTimer = setInterval(() => {
+    void evaluator.sweepStalePairs().catch((err) => {
+      console.warn('[StaleSweep] error:', (err as Error).message);
+    });
+  }, STALE_SWEEP_INTERVAL_MS);
+  sweepTimer.unref?.();
+
   let snapshotTimer: ReturnType<typeof setInterval> | undefined;
   let prisma: ReturnType<typeof createPrismaClient> | undefined;
 
@@ -113,6 +122,7 @@ async function bootstrap(): Promise<void> {
   const shutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    clearInterval(sweepTimer);
     if (snapshotTimer) clearInterval(snapshotTimer);
     evaluator.stop();
     try {

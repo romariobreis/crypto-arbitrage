@@ -86,6 +86,50 @@ describe('WS Connectors (Batch 1 & Batch 2)', () => {
         expect(connector.parseMessage({ bad: 'payload' })).toEqual([]);
       }
     });
+
+    it('Binance uses combined per-symbol bookTicker streams and filters out -USD pairs', () => {
+      const connector = new BinanceWsConnector(['BTC-USD', 'ETH-USD', 'BTC-USDT', 'ETH-USDC']);
+      const wsUrl = (connector as unknown as { getWsUrl: () => string }).getWsUrl();
+      expect(wsUrl).toBe(
+        'wss://stream.binance.com:9443/stream?streams=btcusdt@bookTicker/ethusdc@bookTicker',
+      );
+
+      const defaultConnector = new BinanceWsConnector();
+      const defaultWsUrl = (defaultConnector as unknown as { getWsUrl: () => string }).getWsUrl();
+      expect(defaultWsUrl).toMatch(/^wss:\/\/stream\.binance\.com:9443\/stream\?streams=.+/);
+      expect(defaultWsUrl).not.toContain('btcusd@bookTicker');
+      expect(defaultWsUrl).not.toContain('ethusd@bookTicker');
+      expect(defaultWsUrl).toContain('btcusdt@bookTicker');
+      expect(defaultWsUrl).toContain('ethusdt@bookTicker');
+    });
+
+    it('Binance parses combined stream bookTicker payload into valid NormalizedTickEvent', () => {
+      const connector = new BinanceWsConnector();
+      connector.updateVolumeCache(new Map([['BTC-USDT', 1_500_000_000]]));
+      const ticks = connector.parseMessage({
+        stream: 'btcusdt@bookTicker',
+        data: {
+          s: 'BTCUSDT',
+          b: '95100.50',
+          B: '1.25',
+          a: '95101.20',
+          A: '0.75',
+        },
+      });
+
+      expect(ticks).toHaveLength(1);
+      const tick = ticks[0]!;
+      expect(tick).toMatchObject({
+        exchange: 'binance',
+        pair: 'BTC-USDT',
+        bid: 95100.5,
+        bidQty: 1.25,
+        ask: 95101.2,
+        askQty: 0.75,
+        source: 'ws_direct',
+      });
+      expect(NormalizedTickEventSchema.safeParse(tick).success).toBe(true);
+    });
   });
 
   describe('batch2: Bitget, Kraken, KuCoin, MEXC, Crypto.com', () => {
