@@ -240,6 +240,9 @@ describe('sanitizeErrorMessage', () => {
     const bearerUrl = sanitizeErrorMessage(new Error('Authorization: Bearer https://tok.example'));
     expect(bearerUrl).toBe('Authorization: [REDACTED]');
     expect(bearerUrl).not.toContain('tok.example');
+
+    const kvUrl = sanitizeErrorMessage(new Error('api_key=https://tok.example&ok=1'));
+    expect(kvUrl).toBe('api_key=[REDACTED]&ok=1');
   });
 
   it('redacts additional URL schemes (mongodb, amqp, mysql, mariadb, ftp, sftp)', () => {

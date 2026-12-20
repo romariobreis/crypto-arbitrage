@@ -187,6 +187,40 @@ describe('useTheme', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
   });
 
+  it('ignores StorageEvent when accessing window.localStorage throws', () => {
+    const { result } = renderHook(() => useTheme());
+    expect(result.current.theme).toBe('dark');
+
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('storage denied');
+      },
+    });
+
+    try {
+      expect(() => {
+        act(() => {
+          window.dispatchEvent(
+            new StorageEvent('storage', {
+              key: THEME_STORAGE_KEY,
+              newValue: 'light',
+            }),
+          );
+        });
+      }).not.toThrow();
+      expect(result.current.theme).toBe('dark');
+      expect(document.documentElement.dataset.theme).toBe('dark');
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(window, 'localStorage', originalDescriptor);
+      } else {
+        delete (window as { localStorage?: Storage }).localStorage;
+      }
+    }
+  });
+
   it('falls back to dark theme on module load when localStorage.getItem throws', async () => {
     delete document.documentElement.dataset.theme;
     const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
