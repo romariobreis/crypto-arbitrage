@@ -145,7 +145,9 @@ jobs:
           : > "$KNOWN_HOSTS"
           while IFS= read -r line; do
             [ -z "$line" ] && continue
-            fp=$(printf '%s\n' "$line" | ssh-keygen -E sha256 -lf - | awk '{print $2}')
+            [[ "$line" == \#* ]] && continue
+            fp_line=$(printf '%s\n' "$line" | ssh-keygen -E sha256 -lf - 2>/dev/null) || continue
+            fp=$(awk '{print $2}' <<< "$fp_line")
             if [ "$fp" = "$VPS_SSH_FINGERPRINT" ]; then
               printf '%s\n' "$line" >> "$KNOWN_HOSTS"
               MATCHED=$((MATCHED + 1))
