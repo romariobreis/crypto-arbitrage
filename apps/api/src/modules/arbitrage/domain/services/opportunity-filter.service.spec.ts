@@ -52,7 +52,7 @@ describe('OpportunityFilterService', () => {
       volumeMin: 500_000,
       networkMatch: true,
       onlyFavorites: true,
-      favoritePairs: ['ENS-USDT'],
+      favoritePairs: ['ENS-USDT:okx:gateio'],
     });
 
     expect(res.items).toHaveLength(1);
@@ -131,14 +131,50 @@ describe('OpportunityFilterService', () => {
     expect(service.filterAndSummarize([nullBoth], { volumeMin: 100 }).items).toHaveLength(0);
     expect(service.filterAndSummarize([nullBoth], { networkMatch: true }).items).toHaveLength(0);
     expect(
-      service.filterAndSummarize([nullBoth], { onlyFavorites: true, favoritePairs: ['ETH-USDT'] })
-        .items,
+      service.filterAndSummarize([nullBoth], {
+        onlyFavorites: true,
+        favoritePairs: ['ETH-USDT:okx:gateio'],
+      }).items,
     ).toHaveLength(0);
 
     const summary = service.filterAndSummarize([nullBoth, nullBuy, nullSell], {});
     expect(summary.kpis.totalLiquidityUsd).toBe(700);
     expect(summary.kpis.netProfitableCount).toBe(2);
     expect(service.filterAndSummarize([], {}).kpis.bestSpread).toBe(0);
+  });
+
+  it('filters only the favorited opportunity ID when multiple routes share the same pair', () => {
+    const opp1 = makeOpp({
+      id: 'ENS-USDT:okx:gateio',
+      pair: 'ENS-USDT',
+      buyExchange: 'okx',
+      sellExchange: 'gateio',
+    });
+    const opp2 = makeOpp({
+      id: 'ENS-USDT:binance:bybit',
+      pair: 'ENS-USDT',
+      buyExchange: 'binance',
+      sellExchange: 'bybit',
+    });
+
+    const res = service.filterAndSummarize([opp1, opp2], {
+      onlyFavorites: true,
+      favoritePairs: ['ENS-USDT:okx:gateio'],
+    });
+
+    expect(res.items.map((item) => item.id)).toEqual(['ENS-USDT:okx:gateio']);
+
+    const caseInsensitive = service.filterAndSummarize([opp1, opp2], {
+      onlyFavorites: true,
+      favoritePairs: ['ens-usdt:okx:gateio'],
+    });
+    expect(caseInsensitive.items.map((item) => item.id)).toEqual(['ENS-USDT:okx:gateio']);
+
+    const legacyBarePair = service.filterAndSummarize([opp1, opp2], {
+      onlyFavorites: true,
+      favoritePairs: ['ENS-USDT'],
+    });
+    expect(legacyBarePair.items).toHaveLength(0);
   });
 
   it('keeps boundary equality for spreadMin and volumeMin and excludes non-executable from netProfitableCount', () => {

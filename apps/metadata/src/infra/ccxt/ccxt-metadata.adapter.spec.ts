@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { type Clock, type Logger } from '@arb/domain';
 import { NetworkNormalizerService } from '../../domain/services/network-normalizer.service.js';
 import {
+  buildCcxtClientConfig,
   CCXT_EXCHANGE_MAP,
   CcxtMetadataAdapter,
   type CcxtCurrencyEntry,
   type CcxtDepositWithdrawFeeEntry,
+  defaultCcxtFactory,
   readExchangeCredentials,
   sanitizeErrorMessage,
 } from './ccxt-metadata.adapter.js';
@@ -1168,16 +1170,23 @@ describe('CcxtMetadataAdapter', () => {
 
   it('redacts urls, sensitive key-value pairs, Authorization Bearer tokens, and literal secrets', () => {
     const sanitized = sanitizeErrorMessage(
-      new Error(
-        'GET https://api.example.com/v1?x=1 apiKey=myKey123 Authorization: Bearer tok987 raw=super-secret-val',
-      ),
+      new Error('GET https://api.example.com/v1?x=1 apiKey=myKey123 Authorization: Bearer tok987'),
       ['super-secret-val', undefined, ''],
     );
 
-    expect(sanitized).toBe('GET [url] apiKey=[redacted] Authorization=[redacted] raw=[redacted]');
+    expect(sanitized).toBe('GET [url] apiKey=[REDACTED] Authorization: [REDACTED]');
     expect(sanitized).not.toContain('myKey123');
     expect(sanitized).not.toContain('tok987');
-    expect(sanitized).not.toContain('super-secret-val');
+
+    const withSecretAndCause = sanitizeErrorMessage(
+      new Error('fetch error with super-secret-val', {
+        cause: new Error('downstream ETIMEDOUT'),
+      }),
+      ['super-secret-val', undefined, ''],
+    );
+
+    expect(withSecretAndCause).toBe('fetch error with [redacted] | cause: downstream ETIMEDOUT');
+    expect(withSecretAndCause).not.toContain('super-secret-val');
   });
 
   it('sets takerFeeEstimated: true when trading fee fetch is unavailable', async () => {
@@ -1282,6 +1291,156 @@ describe('CcxtMetadataAdapter', () => {
     expect(sol?.estimated).toBe(true);
     expect(ada?.networks[0]?.withdrawFeeEstimated).toBe(false);
     expect(ada?.estimated).toBe(false);
+  });
+
+  it('configures CCXT clients for spot markets only via buildCcxtClientConfig', () => {
+    const emptyConfig = buildCcxtClientConfig({});
+    expect(emptyConfig).toEqual({
+      enableRateLimit: true,
+      timeout: 12000,
+      options: {
+        defaultType: 'spot',
+        fetchMarkets: { types: ['spot'] },
+      },
+    });
+    expect(emptyConfig).not.toHaveProperty('apiKey');
+    expect(emptyConfig).not.toHaveProperty('secret');
+    expect(emptyConfig).not.toHaveProperty('password');
+
+    const partialConfig = buildCcxtClientConfig({ apiKey: 'only-key' });
+    expect(partialConfig).not.toHaveProperty('apiKey');
+    expect(partialConfig).not.toHaveProperty('secret');
+
+    const fullConfig = buildCcxtClientConfig({ apiKey: 'k', secret: 's', password: 'p' });
+    expect(fullConfig).toMatchObject({
+      enableRateLimit: true,
+      timeout: 12000,
+      apiKey: 'k',
+      secret: 's',
+      password: 'p',
+      options: {
+        defaultType: 'spot',
+        fetchMarkets: { types: ['spot'] },
+      },
+    });
+  });
+
+  it('wires defaultCcxtFactory for supported exchanges and throws for unsupported ones', () => {
+    const client = defaultCcxtFactory('binance', {}) as unknown as {
+      fetchCurrencies?: unknown;
+      timeout?: number;
+      options?: {
+        defaultType?: string;
+        fetchMarkets?: { types?: string[] };
+      };
+    };
+    expect(client).toBeDefined();
+    expect(typeof client.fetchCurrencies).toBe('function');
+    expect(client.options?.defaultType).toBe('spot');
+    expect(client.options?.fetchMarkets?.types).toEqual(['spot']);
+    expect(client.timeout).toBe(12000);
+
+    expect(() => defaultCcxtFactory('invalid_exchange' as never, {})).toThrow(
+      'Unsupported CCXT exchange',
+    );
+  });
+
+  it('maps gateio to gate exchange with credentials and spot options in defaultCcxtFactory', () => {
+    const client = defaultCcxtFactory('gateio', { apiKey: 'k', secret: 's' }) as unknown as {
+      id?: string;
+      apiKey?: string;
+      secret?: string;
+      timeout?: number;
+      options?: {
+        defaultType?: string;
+        fetchMarkets?: { types?: string[] };
+      };
+    };
+
+    expect(client.id).toBe('gate');
+    expect(client.apiKey).toBe('k');
+    expect(client.secret).toBe('s');
+    expect(client.timeout).toBe(12000);
+    expect(client.options?.defaultType).toBe('spot');
+    expect(client.options?.fetchMarkets?.types).toEqual(['spot']);
+  });
+
+  it('sanitizes fetchCurrencies rejection without leaking URLs or secrets', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      {
+        BINANCE_API_KEY: 'top-key-9999',
+        BINANCE_API_SECRET: 'top-secret-8888',
+      },
+      () => ({
+        fetchCurrencies: vi.fn(async () => {
+          throw new Error(
+            'GET https://api.binance.com/sapi/v1/capital/config/getall?signature=top-secret-8888 failed with top-key-9999',
+            { cause: new Error('raw top-secret-8888') },
+          );
+        }),
+      }),
+    );
+
+    let thrown: unknown;
+    try {
+      await adapter.fetchExchangeMetadata('binance');
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    const msg = (thrown as Error).message;
+    expect(msg).toContain('[url]');
+    expect(msg).toContain('| cause:');
+    expect(msg).toContain('[redacted]');
+    expect(msg).not.toContain('https://');
+    expect(msg).not.toContain('top-secret-8888');
+    expect(msg).not.toContain('top-key-9999');
+  });
+
+  it('redacts explicit secrets outside URLs in message and cause', () => {
+    const authErr = new Error('auth error secret=my-super-secret', {
+      cause: new Error('raw my-super-secret'),
+    });
+    const authCleaned = sanitizeErrorMessage(authErr, ['my-super-secret']);
+    expect(authCleaned).not.toContain('my-super-secret');
+    expect(authCleaned).toContain('[redacted]');
+
+    const plainErr = new Error('bad key my-super-secret');
+    const plainCleaned = sanitizeErrorMessage(plainErr, ['my-super-secret']);
+    expect(plainCleaned).not.toContain('my-super-secret');
+    expect(plainCleaned).toBe('bad key [redacted]');
+  });
+
+  it('extracts Error.cause, code, and AggregateError details and redacts secrets in sanitizeErrorMessage', () => {
+    const nestedCause = Object.assign(
+      new Error('connect ECONNREFUSED https://api.okx.com/v5?token=my-super-secret'),
+      { code: 'ECONNREFUSED' },
+    );
+    const wrapped = new Error('okx GET https://api.okx.com/foo fetch failed:', {
+      cause: nestedCause,
+    });
+    const cleaned = sanitizeErrorMessage(wrapped, ['my-super-secret']);
+    expect(cleaned).toContain('[url]');
+    expect(cleaned).toContain('connect ECONNREFUSED');
+    expect(cleaned).not.toContain('https://');
+    expect(cleaned).not.toContain('my-super-secret');
+
+    const agg = new AggregateError(
+      [Object.assign(new Error(''), { code: 'ENETUNREACH' }), new Error('socket hang up')],
+      '',
+    );
+    const aggMsg = sanitizeErrorMessage(agg);
+    expect(aggMsg).toContain('ENETUNREACH');
+    expect(aggMsg).toContain('socket hang up');
+
+    const emptyWithCause = new Error('', {
+      cause: Object.assign(new Error(''), { code: 'EAI_AGAIN' }),
+    });
+    expect(sanitizeErrorMessage(emptyWithCause)).toContain('EAI_AGAIN');
   });
 });
 

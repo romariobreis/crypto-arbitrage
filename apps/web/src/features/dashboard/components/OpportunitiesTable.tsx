@@ -23,7 +23,7 @@ interface OpportunitiesTableProps {
   sortBy: TableSortBy;
   sortDir: 'asc' | 'desc';
   onSortChange: (col: TableSortBy) => void;
-  onToggleFavorite: (pair: string) => void;
+  onToggleFavorite: (id: string) => void;
   onHideRow: (id: string) => void;
   hiddenCount?: number;
   onRestoreHidden?: () => void;
@@ -105,7 +105,7 @@ interface OpportunityRowProps {
   opp: OpportunityEvent;
   isFav: boolean;
   isNew: boolean;
-  onToggleFavorite: (pair: string) => void;
+  onToggleFavorite: (id: string) => void;
   onHideRow: (id: string) => void;
   onNavigate: (id: string) => void;
 }
@@ -139,11 +139,15 @@ const OpportunityRow = memo(function OpportunityRow({
       <td className="py-3 pl-4 pr-2">
         <button
           type="button"
-          aria-label={t('dashboard.table.favoritePair', { pair: opp.pair })}
+          aria-label={t('dashboard.table.favoriteOpportunity', {
+            pair: opp.pair,
+            buy: EXCHANGE_LABELS[opp.buyExchange],
+            sell: EXCHANGE_LABELS[opp.sellExchange],
+          })}
           aria-pressed={isFav}
           onClick={(e) => {
             e.stopPropagation();
-            onToggleFavorite(opp.pair);
+            onToggleFavorite(opp.id);
           }}
           className={`min-h-6 min-w-6 inline-flex items-center justify-center rounded cursor-pointer ${
             isFav
@@ -445,7 +449,7 @@ export function OpportunitiesTable({
                 <OpportunityRow
                   key={opp.id}
                   opp={opp}
-                  isFav={favoriteSet.has(opp.pair.toUpperCase())}
+                  isFav={favoriteSet.has(opp.id.toUpperCase())}
                   isNew={newIds.has(opp.id)}
                   onToggleFavorite={onToggleFavorite}
                   onHideRow={onHideRow}

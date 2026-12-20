@@ -1,3 +1,4 @@
+import { sanitizeErrorMessage } from '@arb/config';
 import { type ExchangeMetadataSnapshot } from '@arb/contracts';
 import { type Clock, EXCHANGE_IDS, type ExchangeId, type Logger } from '@arb/domain';
 import {
@@ -10,22 +11,9 @@ import {
 } from '../domain/ports/metadata-repository.port.js';
 
 export const DEFAULT_METADATA_SYNC_INTERVAL_MS = 5 * 60 * 1000;
-export const DEFAULT_MAX_CONCURRENCY = 4;
+export const DEFAULT_MAX_CONCURRENCY = 2;
 export const DEFAULT_EXCHANGE_TIMEOUT_MS = 30_000;
 export const DEFAULT_SNAPSHOT_PRESERVATION_MS = 60 * 60 * 1000;
-
-const MAX_ERROR_MESSAGE_LENGTH = 200;
-
-function sanitizeErrorMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  const cleaned = raw
-    .replace(/https?:\/\/\S+/gi, '[url]')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned.length > MAX_ERROR_MESSAGE_LENGTH
-    ? `${cleaned.slice(0, MAX_ERROR_MESSAGE_LENGTH - 3)}...`
-    : cleaned;
-}
 
 export interface SyncExchangeMetadataOptions {
   exchanges?: readonly ExchangeId[];
@@ -202,7 +190,7 @@ export class SyncExchangeMetadataUseCase {
         } catch (error: unknown) {
           this.logger.error('Failed to rehydrate preserved metadata in Redis cache', {
             exchange,
-            error: error instanceof Error ? error.message : String(error),
+            error: sanitizeErrorMessage(error),
           });
         }
       }
@@ -248,7 +236,7 @@ export class SyncExchangeMetadataUseCase {
     } catch (error: unknown) {
       this.logger.error('Failed to persist exchange metadata in Postgres', {
         exchange,
-        error: error instanceof Error ? error.message : String(error),
+        error: sanitizeErrorMessage(error),
       });
     }
 
@@ -257,7 +245,7 @@ export class SyncExchangeMetadataUseCase {
     } catch (error: unknown) {
       this.logger.error('Failed to cache exchange metadata in Redis', {
         exchange,
-        error: error instanceof Error ? error.message : String(error),
+        error: sanitizeErrorMessage(error),
       });
     }
   }

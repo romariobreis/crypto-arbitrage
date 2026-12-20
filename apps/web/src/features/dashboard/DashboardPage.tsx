@@ -20,6 +20,20 @@ for (const buy of EXCHANGE_IDS) {
   }
 }
 
+const EXCHANGE_ID_SET = new Set<string>(EXCHANGE_IDS);
+const FAVORITE_OPPORTUNITY_RE = /^[A-Z0-9]+-[A-Z0-9]+:([a-z0-9_]+):([a-z0-9_]+)$/;
+const MAX_FAVORITE_LENGTH = 64;
+const MAX_FAVORITE_PAIRS = 100;
+
+function isValidFavoriteOpportunityId(entry: unknown): entry is string {
+  if (typeof entry !== 'string') return false;
+  if (entry.length > MAX_FAVORITE_LENGTH) return false;
+  const match = FAVORITE_OPPORTUNITY_RE.exec(entry);
+  if (!match) return false;
+  const [, buy = '', sell = ''] = match;
+  return buy !== sell && EXCHANGE_ID_SET.has(buy) && EXCHANGE_ID_SET.has(sell);
+}
+
 const FILTERS_STORAGE_KEY = 'arb:dashboard:filters';
 
 const ALLOWED_SORT_BY = new Set<TableSortBy>([
@@ -251,15 +265,23 @@ export function DashboardPage() {
   );
 
   const handleToggleFavorite = useCallback(
-    (pair: string) => {
-      const upper = pair.toUpperCase();
-      const set = new Set(favoritePairsRef.current.map((p) => p.toUpperCase()));
-      if (set.has(upper)) {
-        set.delete(upper);
-      } else {
-        set.add(upper);
+    (opportunityId: string) => {
+      const key = opportunityId.toUpperCase();
+      const current = favoritePairsRef.current.filter(isValidFavoriteOpportunityId);
+      const exists = current.some((entry) => entry.toUpperCase() === key);
+      const next: string[] = [];
+      const seen = new Set<string>();
+      for (const entry of current) {
+        const entryKey = entry.toUpperCase();
+        if (exists && entryKey === key) continue;
+        if (seen.has(entryKey)) continue;
+        seen.add(entryKey);
+        next.push(entry);
+        if (next.length >= MAX_FAVORITE_PAIRS) break;
       }
-      const next = Array.from(set);
+      if (!exists && !seen.has(key) && next.length < MAX_FAVORITE_PAIRS) {
+        next.push(opportunityId);
+      }
       favoritePairsRef.current = next;
       setFavoritePairs(next);
       void savePreferences({ favoritePairs: next });
@@ -293,9 +315,14 @@ export function DashboardPage() {
     [activeRouteKeyString],
   );
 
+  const safeFavoritePairs = useMemo(
+    () => favoritePairs.filter((p): p is string => typeof p === 'string'),
+    [favoritePairs],
+  );
+
   const { filteredItems, kpis, bestPair } = useMemo(() => {
     const disabledSet = new Set(disabledRoutes);
-    const favSet = new Set(favoritePairs.map((p) => p.toUpperCase()));
+    const favSet = new Set(safeFavoritePairs.map((p) => p.toUpperCase()));
     const searchUpper = search.trim().toUpperCase();
 
     const minLiq = (o: (typeof opportunities)[number]) => {
@@ -312,7 +339,7 @@ export function DashboardPage() {
       if (spreadMin > 0 && opp.netSpreadPct < spreadMin) return false;
       if (volumeMin > 0 && minLiq(opp) < volumeMin) return false;
       if (networkMatch && !opp.executable) return false;
-      if (onlyFavorites && !favSet.has(opp.pair.toUpperCase())) return false;
+      if (onlyFavorites && !favSet.has(opp.id.toUpperCase())) return false;
       return true;
     });
 
@@ -369,7 +396,7 @@ export function DashboardPage() {
   }, [
     opportunities,
     disabledRoutes,
-    favoritePairs,
+    safeFavoritePairs,
     search,
     spreadMin,
     volumeMin,
@@ -509,7 +536,7 @@ export function DashboardPage() {
 
         <OpportunitiesTable
           items={filteredItems}
-          favoritePairs={favoritePairs}
+          favoritePairs={safeFavoritePairs}
           newIds={newIds}
           sortBy={sortBy}
           sortDir={sortDir}

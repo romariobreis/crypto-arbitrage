@@ -139,6 +139,7 @@
       "openExchanges": "Open exchanges",
       "toggleFavorite": "Favorite pair",
       "favoritePair": "Favorite {{pair}}",
+      "favoriteOpportunity": "Favorite {{pair}} ({{buy}} → {{sell}})",
       "hidePair": "Hide {{pair}}",
       "agingStatus": "aging quote",
       "empty": "No opportunities found for the selected filters.",

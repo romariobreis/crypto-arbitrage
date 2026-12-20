@@ -160,7 +160,7 @@ describe.skipIf(!hasInfra)('Arbitrage API Gateway Integration', () => {
   it('lists opportunities with filters & KPIs and returns detail with on-demand VWAP depth', async () => {
     const listRes = await app.inject({
       method: 'GET',
-      url: '/v1/arbitrage?search=ens&networkMatch=true&disabledRoutes=binance:bybit&spreadMin=1&volumeMin=1000&onlyFavorites=true&favoritePairs=ENS-USDT&sortBy=grossSpreadPct&sortDir=asc',
+      url: '/v1/arbitrage?search=ens&networkMatch=true&disabledRoutes=binance:bybit&spreadMin=1&volumeMin=1000&onlyFavorites=true&favoritePairs=ENS-USDT:okx:gateio&sortBy=grossSpreadPct&sortDir=asc',
       headers: { authorization: `Bearer ${accessToken}` },
     });
     expect(listRes.statusCode).toBe(200);
@@ -171,6 +171,15 @@ describe.skipIf(!hasInfra)('Arbitrage API Gateway Integration', () => {
     expect(listBody.items).toHaveLength(1);
     expect(listBody.kpis.totalOpportunities).toBe(1);
     expect(listBody.kpis.totalRoutes).toBe(90);
+
+    const legacyFavRes = await app.inject({
+      method: 'GET',
+      url: '/v1/arbitrage?onlyFavorites=true&favoritePairs=ENS-USDT',
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect(legacyFavRes.statusCode).toBe(200);
+    const legacyFavBody = JSON.parse(legacyFavRes.body) as { items: OpportunityEvent[] };
+    expect(legacyFavBody.items).toHaveLength(0);
 
     const detailRes = await app.inject({
       method: 'GET',

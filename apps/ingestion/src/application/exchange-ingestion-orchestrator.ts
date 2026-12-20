@@ -1,3 +1,4 @@
+import { sanitizeErrorMessage } from '@arb/config';
 import { type Clock, type ExchangeId, type Logger } from '@arb/domain';
 import { type ExchangeHealth, type NormalizedTickEvent } from '@arb/contracts';
 import {
@@ -131,7 +132,7 @@ export class ExchangeIngestionOrchestrator {
         } catch (err) {
           this.logger.error('Failed to start primary data source', {
             exchange: bundle.exchange,
-            error: err instanceof Error ? err.message : String(err),
+            error: sanitizeErrorMessage(err),
           });
         }
       }),
@@ -213,7 +214,7 @@ export class ExchangeIngestionOrchestrator {
     } catch (err) {
       this.logger.warn('Failed to publish primary tick batch', {
         count: batch.length,
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeErrorMessage(err),
       });
     }
   }
@@ -311,7 +312,7 @@ export class ExchangeIngestionOrchestrator {
     } catch (err) {
       this.logger.warn('Failed to report exchange health', {
         exchange: bundle.exchange,
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeErrorMessage(err),
       });
     }
   }
@@ -339,7 +340,7 @@ export class ExchangeIngestionOrchestrator {
         stateMachine.onCcxtFailure();
         this.logger.warn('CCXT REST fallback failed', {
           exchange: bundle.exchange,
-          error: err instanceof Error ? err.message : String(err),
+          error: sanitizeErrorMessage(err),
         });
       }
     }
@@ -356,7 +357,7 @@ export class ExchangeIngestionOrchestrator {
       } catch (err) {
         this.logger.warn('Direct REST fallback failed', {
           exchange: bundle.exchange,
-          error: err instanceof Error ? err.message : String(err),
+          error: sanitizeErrorMessage(err),
         });
       }
     }
@@ -383,7 +384,7 @@ export class ExchangeIngestionOrchestrator {
       this.logger.warn('Failed to publish REST fallback ticks', {
         exchange: state.bundle.exchange,
         count: ticks.length,
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeErrorMessage(err),
       });
     }
   }
@@ -413,7 +414,7 @@ export class ExchangeIngestionOrchestrator {
     } catch (err) {
       this.logger.debug('Volume refresh failed', {
         exchange: bundle.exchange,
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeErrorMessage(err),
       });
     }
   }

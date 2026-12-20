@@ -375,6 +375,116 @@ describe('SyncExchangeMetadataUseCase', () => {
     );
   });
 
+  it('uses default maxConcurrency === 2 when not specified using deterministic barriers', async () => {
+    const { clock } = createFakeClock(1_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback: ConservativeFallbackProviderPort = new ConservativeFallbackTable();
+
+    function createDeferred(): { promise: Promise<void>; resolve: () => void } {
+      let resolve!: () => void;
+      const promise = new Promise<void>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    const batch1 = [createDeferred(), createDeferred()];
+    const batch2 = [createDeferred(), createDeferred()];
+    let calls = 0;
+    let active = 0;
+    let peakConcurrency = 0;
+
+    let resolveBatch1Ready!: () => void;
+    const batch1Ready = new Promise<void>((resolve) => {
+      resolveBatch1Ready = resolve;
+    });
+    let resolveBatch2Ready!: () => void;
+    const batch2Ready = new Promise<void>((resolve) => {
+      resolveBatch2Ready = resolve;
+    });
+
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => {
+        const index = calls;
+        calls += 1;
+        active += 1;
+        peakConcurrency = Math.max(peakConcurrency, active);
+        if (calls === 2) {
+          resolveBatch1Ready();
+        } else if (calls === 4) {
+          resolveBatch2Ready();
+        }
+        const gate = index < 2 ? batch1[index] : batch2[index - 2];
+        await gate?.promise;
+        active -= 1;
+        return [makeSnapshot(exchange, 'USDT', clock.nowMs())];
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+      { exchanges: ['binance', 'okx', 'bybit', 'gateio'] },
+    );
+
+    const execPromise = useCase.execute();
+    await batch1Ready;
+
+    expect(active).toBe(2);
+    expect(peakConcurrency).toBe(2);
+    expect(calls).toBe(2);
+
+    batch1.forEach((d) => d.resolve());
+    await batch2Ready;
+
+    expect(active).toBe(2);
+    expect(peakConcurrency).toBe(2);
+    expect(calls).toBe(4);
+
+    batch2.forEach((d) => d.resolve());
+    const summary = await execPromise;
+
+    expect(summary.liveCount).toBe(4);
+    expect(peakConcurrency).toBe(2);
+  });
+
+  it('includes Error.cause details while redacting URLs in sanitizeErrorMessage', async () => {
+    const { clock } = createFakeClock(50_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+    const logger = createNoopLogger();
+
+    const cause = Object.assign(new Error('connect ETIMEDOUT https://api.okx.com/internal'), {
+      code: 'ETIMEDOUT',
+    });
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async () => {
+        throw new Error('okx GET https://api.okx.com/foo fetch failed:', { cause });
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      logger,
+      { exchanges: ['okx'] },
+    );
+
+    const summary = await useCase.execute();
+    const result = summary.results[0];
+
+    expect(result?.error).toContain('[url]');
+    expect(result?.error).toContain('connect ETIMEDOUT');
+    expect(result?.error).not.toContain('https://');
+  });
+
   it('catches errors thrown inside handleExchangeFailure without crashing execute', async () => {
     const { clock } = createFakeClock(60_000_000);
     const { repository, cache } = createInMemoryStores();
@@ -423,5 +533,145 @@ describe('SyncExchangeMetadataUseCase', () => {
         reason: 'fallback boom [url]',
       }),
     );
+  });
+
+  it('sanitizes AggregateError with >5 errors and code-only error fallback via @arb/config', async () => {
+    const { clock } = createFakeClock(70_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+    const logger = createNoopLogger();
+
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => {
+        if (exchange === 'binance') {
+          throw new AggregateError(
+            [
+              new Error('err1 https://api.binance.com/a'),
+              new Error('err2'),
+              new Error('err3'),
+              new Error('err4'),
+              new Error('err5'),
+              new Error('err6'),
+              new Error('err7'),
+            ],
+            'batch failed',
+          );
+        }
+        throw Object.assign(new Error(''), { code: 'ECONNRESET' });
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      logger,
+      { exchanges: ['binance', 'okx'] },
+    );
+
+    const summary = await useCase.execute();
+    const binance = summary.results.find((r) => r.exchange === 'binance');
+    const okx = summary.results.find((r) => r.exchange === 'okx');
+
+    expect(binance?.error).toContain('batch failed');
+    expect(binance?.error).toContain('[url]');
+    expect(binance?.error).not.toContain('https://');
+    expect(binance?.error).toContain('(+2 more)');
+    expect(okx?.error).toBe('[ECONNRESET]');
+  });
+
+  it('redacts URLs and secrets in Redis rehydration, Postgres persist, and Redis cache set catch paths', async () => {
+    const baseMs = 80_000_000;
+    const { clock, setNow } = createFakeClock(baseMs);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+    const logger = createNoopLogger();
+
+    const assertSanitized = (raw: unknown) => {
+      const msg = String(raw);
+      expect(msg).toContain('[url]');
+      expect(msg).toContain('[REDACTED]');
+      expect(msg).not.toContain('https://');
+      expect(msg).not.toContain('secret-api-key');
+      expect(msg).not.toContain('secret-bearer-token');
+    };
+
+    const makeSecretError = (label: string) =>
+      new Error(
+        `${label} https://internal.example/db?apiKey=secret-api-key Authorization: Bearer secret-bearer-token`,
+      );
+
+    // Seed Postgres for gateio so Redis rehydration runs when fetch fails
+    await repository.upsertExchangeMetadata('gateio', [
+      makeSnapshot('gateio', 'ETH', baseMs, false),
+    ]);
+
+    const originalUpsert = repository.upsertExchangeMetadata;
+    repository.upsertExchangeMetadata = vi.fn(async (exchange, snapshots) => {
+      if (exchange === 'binance') {
+        throw makeSecretError('postgres persist');
+      }
+      await originalUpsert(exchange, snapshots);
+    });
+
+    const originalCacheSet = cache.setExchangeMetadata;
+    cache.setExchangeMetadata = vi.fn(async (exchange, snapshots) => {
+      if (exchange === 'gateio') {
+        throw makeSecretError('redis rehydrate');
+      }
+      if (exchange === 'okx') {
+        throw makeSecretError('redis cache set');
+      }
+      await originalCacheSet(exchange, snapshots);
+    });
+
+    setNow(baseMs + 10 * 60 * 1000);
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => {
+        if (exchange === 'gateio') {
+          return [];
+        }
+        return [makeSnapshot(exchange, 'USDT', clock.nowMs())];
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      logger,
+      { exchanges: ['gateio', 'binance', 'okx'] },
+    );
+
+    const summary = await useCase.execute();
+    expect(summary.preservedCount).toBe(1);
+    expect(summary.liveCount).toBe(2);
+
+    const errorCalls = (logger.error as ReturnType<typeof vi.fn>).mock.calls;
+
+    const rehydrateCall = errorCalls.find(
+      (c) => c[0] === 'Failed to rehydrate preserved metadata in Redis cache',
+    );
+    expect(rehydrateCall).toBeDefined();
+    expect(rehydrateCall?.[1]?.exchange).toBe('gateio');
+    assertSanitized(rehydrateCall?.[1]?.error);
+
+    const persistCall = errorCalls.find(
+      (c) => c[0] === 'Failed to persist exchange metadata in Postgres',
+    );
+    expect(persistCall).toBeDefined();
+    expect(persistCall?.[1]?.exchange).toBe('binance');
+    assertSanitized(persistCall?.[1]?.error);
+
+    const cacheSetCall = errorCalls.find(
+      (c) => c[0] === 'Failed to cache exchange metadata in Redis',
+    );
+    expect(cacheSetCall).toBeDefined();
+    expect(cacheSetCall?.[1]?.exchange).toBe('okx');
+    assertSanitized(cacheSetCall?.[1]?.error);
   });
 });

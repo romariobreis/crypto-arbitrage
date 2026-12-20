@@ -162,7 +162,7 @@ services:
       args:
         APP_NAME: metadata
     restart: unless-stopped
-    mem_limit: ${MEM_LIMIT_METADATA:-384m}
+    mem_limit: ${MEM_LIMIT_METADATA:-768m}
     logging:
       driver: json-file
       options:
@@ -170,6 +170,7 @@ services:
         max-file: '5'
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=${HEAP_METADATA_MB:-512}
       DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
       BINANCE_API_KEY: ${BINANCE_API_KEY:-}
@@ -217,7 +218,7 @@ services:
       args:
         APP_NAME: arbitrage-engine
     restart: unless-stopped
-    mem_limit: ${MEM_LIMIT_ENGINE:-384m}
+    mem_limit: ${MEM_LIMIT_ENGINE:-512m}
     logging:
       driver: json-file
       options:
@@ -225,6 +226,7 @@ services:
         max-file: '5'
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=${HEAP_ENGINE_MB:-320}
       DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
       DEPTH_BANDS_USD: ${DEPTH_BANDS_USD:-1000,5000,10000}

@@ -1,4 +1,5 @@
 import ccxt from 'ccxt';
+import { sanitizeErrorMessage as sanitizeSharedErrorMessage } from '@arb/config';
 import { type ExchangeMetadataSnapshot, type NetworkMetadata } from '@arb/contracts';
 import { type Clock, type ExchangeId, type Logger } from '@arb/domain';
 import { type ExchangeMetadataSourcePort } from '../../domain/ports/exchange-metadata-source.port.js';
@@ -101,31 +102,13 @@ export const CCXT_EXCHANGE_MAP: Record<ExchangeId, string> = {
 };
 
 const COIN_CODE_REGEX = /^[A-Z0-9]+$/;
-const MAX_ERROR_MESSAGE_LENGTH = 200;
 const DEPOSIT_WITHDRAW_FEES_TIMEOUT_MS = 8_000;
-const SENSITIVE_KV_REGEX =
-  /(api[_-]?key|secret|signature|passphrase|authorization|x-mbx-apikey)\s*[:=]\s*(?:bearer\s+)?[^\s,;}"']+/gi;
 
 export function sanitizeErrorMessage(
   err: unknown,
   secrets?: readonly (string | undefined)[],
 ): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  let cleaned = raw
-    .replace(/https?:\/\/\S+/gi, '[url]')
-    .replace(SENSITIVE_KV_REGEX, '$1=[redacted]')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (secrets) {
-    for (const secret of secrets) {
-      if (secret && secret.length >= 4) {
-        cleaned = cleaned.replaceAll(secret, '[redacted]');
-      }
-    }
-  }
-  return cleaned.length > MAX_ERROR_MESSAGE_LENGTH
-    ? `${cleaned.slice(0, MAX_ERROR_MESSAGE_LENGTH - 3)}...`
-    : cleaned;
+  return sanitizeSharedErrorMessage(err, { secrets });
 }
 
 export function readExchangeCredentials(
@@ -139,7 +122,31 @@ export function readExchangeCredentials(
   return { apiKey, secret, password };
 }
 
-function defaultCcxtFactory(
+// options.fetchMarkets.types: ['spot'] restricts market loading to spot on exchanges that honor it
+// (binance, okx, bybit, gate, kucoin classic, bitget classic); others like mexc, coinbase, and
+// cryptocom may still ignore or override this option.
+export function buildCcxtClientConfig(
+  credentials: ExchangeApiCredentials,
+): Record<string, unknown> {
+  const config: Record<string, unknown> = {
+    enableRateLimit: true,
+    timeout: 12000,
+    options: {
+      defaultType: 'spot',
+      fetchMarkets: { types: ['spot'] },
+    },
+  };
+  if (credentials.apiKey && credentials.secret) {
+    config.apiKey = credentials.apiKey;
+    config.secret = credentials.secret;
+    if (credentials.password) {
+      config.password = credentials.password;
+    }
+  }
+  return config;
+}
+
+export function defaultCcxtFactory(
   exchange: ExchangeId,
   credentials: ExchangeApiCredentials,
 ): CcxtExchangeClient {
@@ -151,19 +158,7 @@ function defaultCcxtFactory(
     throw new Error(`Unsupported CCXT exchange: ${exchange} (${ccxtExchangeId})`);
   }
 
-  const config: Record<string, unknown> = {
-    enableRateLimit: true,
-    timeout: 12000,
-  };
-  if (credentials.apiKey && credentials.secret) {
-    config.apiKey = credentials.apiKey;
-    config.secret = credentials.secret;
-    if (credentials.password) {
-      config.password = credentials.password;
-    }
-  }
-
-  return new ExchangeClass(config);
+  return new ExchangeClass(buildCcxtClientConfig(credentials));
 }
 
 function extractConfirmations(info: Record<string, unknown> | undefined): number | null {
@@ -354,7 +349,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     ]);
 
     if (currenciesResult.status === 'rejected') {
-      throw currenciesResult.reason;
+      throw new Error(sanitizeErrorMessage(currenciesResult.reason, secretValues));
     }
     const currencies = currenciesResult.value;
 

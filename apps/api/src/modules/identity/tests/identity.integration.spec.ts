@@ -405,6 +405,16 @@ describe('Identity HTTP + Prisma Integration', () => {
     });
     expect(invalidPatch.statusCode).toBe(400);
 
+    for (const badFavorite of ['ENS-USDT:okx:okx', 'ENS-USDT', 'btc_usdt']) {
+      const badFavRes = await app.inject({
+        method: 'PATCH',
+        url: '/v1/users/me/preferences',
+        headers: { authorization: `Bearer ${accessToken}` },
+        payload: { favoritePairs: [badFavorite] },
+      });
+      expect(badFavRes.statusCode, `expected 400 for "${badFavorite}"`).toBe(400);
+    }
+
     // Valid partial update
     const patchRes = await app.inject({
       method: 'PATCH',
@@ -414,7 +424,7 @@ describe('Identity HTTP + Prisma Integration', () => {
         theme: 'light',
         locale: 'en',
         disabledRoutes: ['binance:okx', 'kraken:mexc'],
-        favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+        favoritePairs: ['BTC-USDT:binance:okx', 'ETH-USDT:kraken:mexc'],
       },
     });
     expect(patchRes.statusCode).toBe(200);
@@ -422,7 +432,7 @@ describe('Identity HTTP + Prisma Integration', () => {
       theme: 'light',
       locale: 'en',
       disabledRoutes: ['binance:okx', 'kraken:mexc'],
-      favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+      favoritePairs: ['BTC-USDT:binance:okx', 'ETH-USDT:kraken:mexc'],
     });
 
     // Verify persisted on subsequent GET
@@ -436,7 +446,7 @@ describe('Identity HTTP + Prisma Integration', () => {
       theme: 'light',
       locale: 'en',
       disabledRoutes: ['binance:okx', 'kraken:mexc'],
-      favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+      favoritePairs: ['BTC-USDT:binance:okx', 'ETH-USDT:kraken:mexc'],
     });
 
     // Partial update with only one field leaves others intact
@@ -451,7 +461,7 @@ describe('Identity HTTP + Prisma Integration', () => {
       theme: 'dark',
       locale: 'en',
       disabledRoutes: ['binance:okx', 'kraken:mexc'],
-      favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+      favoritePairs: ['BTC-USDT:binance:okx', 'ETH-USDT:kraken:mexc'],
     });
   });
 });

@@ -85,23 +85,53 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     await expect(networkMatchBtn).toHaveAttribute('aria-pressed', 'false');
     await expect(infeasibleXrp.first()).toBeVisible();
 
-    // Filter 3: Favoritos (favorite ENS-USDT, filter only favorites, inclusion + exclusion, toggle off)
+    // Filter 3: Favoritos (favorite only a single ENS-USDT route, not all routes of the pair)
+    const ensFavRows = page.locator('tr[data-pair="ENS-USDT"]');
+    await expect(ensFavRows.nth(1)).toBeVisible();
+    const favEnsRoute = await ensFavRows.first().getAttribute('data-route');
+    expect(favEnsRoute).toMatch(/^[a-z0-9_]+:[a-z0-9_]+$/);
+    const favEnsRow = page.locator(`tr[data-pair="ENS-USDT"][data-route="${favEnsRoute}"]`);
     const [favPrefsRes] = await Promise.all([
       page.waitForResponse(isPreferencesPatch),
-      page
-        .getByRole('button', { name: /Favoritar ENS-USDT|Favorite ENS-USDT/i })
-        .first()
-        .click(),
+      favEnsRow.getByRole('button', { name: /Favoritar ENS-USDT|Favorite ENS-USDT/i }).click(),
     ]);
     expect(favPrefsRes.status()).toBe(200);
+    const favPatchBody = favPrefsRes.request().postDataJSON() as { favoritePairs?: string[] };
+    expect(favPatchBody.favoritePairs).toEqual([`ENS-USDT:${favEnsRoute}`]);
+    await expect(
+      page.locator(
+        'button[aria-pressed="true"][aria-label*="Favoritar"], button[aria-pressed="true"][aria-label*="Favorite"]',
+      ),
+    ).toHaveCount(1);
 
     const onlyFavsBtn = page.getByTestId('filter-only-favorites');
     await onlyFavsBtn.click();
     await expect(onlyFavsBtn).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('tr[data-pair="ENS-USDT"]').first()).toBeVisible();
+    await expect(page.locator(`tr[data-pair="ENS-USDT"][data-route="${favEnsRoute}"]`)).toHaveCount(
+      1,
+    );
+    await expect(page.locator('tr[data-pair="ENS-USDT"]')).toHaveCount(1);
     await expect(page.locator('tr[data-pair="BTC-USDT"]')).toHaveCount(0);
-    await onlyFavsBtn.click();
-    await expect(onlyFavsBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Reload and verify the single favorite persists in Postgres
+    await page.reload();
+    await expect(page.getByTestId('filter-only-favorites')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator(`tr[data-pair="ENS-USDT"][data-route="${favEnsRoute}"]`)).toHaveCount(
+      1,
+    );
+    await expect(page.locator('tr[data-pair="ENS-USDT"]')).toHaveCount(1);
+    await expect(page.locator('tr[data-pair="BTC-USDT"]')).toHaveCount(0);
+    await expect(
+      page.locator(
+        'button[aria-pressed="true"][aria-label*="Favoritar"], button[aria-pressed="true"][aria-label*="Favorite"]',
+      ),
+    ).toHaveCount(1);
+
+    await page.getByTestId('filter-only-favorites').click();
+    await expect(page.getByTestId('filter-only-favorites')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
 
     // Filter 4: Spread mín. 2% (inclusion + exclusion), then reset all
     const spreadPreset2 = page.getByTestId('filter-spread-preset-2');
