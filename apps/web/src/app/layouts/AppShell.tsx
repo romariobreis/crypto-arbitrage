@@ -17,7 +17,7 @@ interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const { t, i18n } = useTranslation();
   const { user, logout, updatePreferences } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const [healthOpen, setHealthOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -84,7 +84,7 @@ export function AppShell({ children }: AppShellProps) {
 
   const handleToggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
-    toggleTheme();
+    setTheme(next);
     void updatePreferences({ theme: next });
   };
 

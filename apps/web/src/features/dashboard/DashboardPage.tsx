@@ -20,6 +20,19 @@ for (const buy of EXCHANGE_IDS) {
   }
 }
 
+const EXCHANGE_ID_SET = new Set<string>(EXCHANGE_IDS);
+const FAVORITE_OPPORTUNITY_RE = /^[A-Z0-9]+-[A-Z0-9]+:([a-z0-9_]+):([a-z0-9_]+)$/;
+const MAX_FAVORITE_LENGTH = 64;
+const MAX_FAVORITE_PAIRS = 100;
+
+function isValidFavoriteOpportunityId(entry: string): boolean {
+  if (entry.length > MAX_FAVORITE_LENGTH) return false;
+  const match = FAVORITE_OPPORTUNITY_RE.exec(entry);
+  if (!match) return false;
+  const [, buy = '', sell = ''] = match;
+  return buy !== sell && EXCHANGE_ID_SET.has(buy) && EXCHANGE_ID_SET.has(sell);
+}
+
 const FILTERS_STORAGE_KEY = 'arb:dashboard:filters';
 
 const ALLOWED_SORT_BY = new Set<TableSortBy>([
@@ -253,7 +266,7 @@ export function DashboardPage() {
   const handleToggleFavorite = useCallback(
     (opportunityId: string) => {
       const key = opportunityId.toUpperCase();
-      const current = favoritePairsRef.current.filter((entry) => entry.includes(':'));
+      const current = favoritePairsRef.current.filter(isValidFavoriteOpportunityId);
       const exists = current.some((entry) => entry.toUpperCase() === key);
       const next: string[] = [];
       const seen = new Set<string>();
@@ -263,8 +276,9 @@ export function DashboardPage() {
         if (seen.has(entryKey)) continue;
         seen.add(entryKey);
         next.push(entry);
+        if (next.length >= MAX_FAVORITE_PAIRS) break;
       }
-      if (!exists && !seen.has(key)) {
+      if (!exists && !seen.has(key) && next.length < MAX_FAVORITE_PAIRS) {
         next.push(opportunityId);
       }
       favoritePairsRef.current = next;

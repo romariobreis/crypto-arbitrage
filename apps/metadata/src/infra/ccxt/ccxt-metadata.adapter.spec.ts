@@ -1170,16 +1170,23 @@ describe('CcxtMetadataAdapter', () => {
 
   it('redacts urls, sensitive key-value pairs, Authorization Bearer tokens, and literal secrets', () => {
     const sanitized = sanitizeErrorMessage(
-      new Error(
-        'GET https://api.example.com/v1?x=1 apiKey=myKey123 Authorization: Bearer tok987 raw=super-secret-val',
-      ),
+      new Error('GET https://api.example.com/v1?x=1 apiKey=myKey123 Authorization: Bearer tok987'),
       ['super-secret-val', undefined, ''],
     );
 
     expect(sanitized).toBe('GET [url] apiKey=[REDACTED] Authorization: [REDACTED]');
     expect(sanitized).not.toContain('myKey123');
     expect(sanitized).not.toContain('tok987');
-    expect(sanitized).not.toContain('super-secret-val');
+
+    const withSecretAndCause = sanitizeErrorMessage(
+      new Error('fetch error with super-secret-val', {
+        cause: new Error('downstream ETIMEDOUT'),
+      }),
+      ['super-secret-val', undefined, ''],
+    );
+
+    expect(withSecretAndCause).toBe('fetch error with [redacted] | cause: downstream ETIMEDOUT');
+    expect(withSecretAndCause).not.toContain('super-secret-val');
   });
 
   it('sets takerFeeEstimated: true when trading fee fetch is unavailable', async () => {
@@ -1319,9 +1326,19 @@ describe('CcxtMetadataAdapter', () => {
   });
 
   it('wires defaultCcxtFactory for supported exchanges and throws for unsupported ones', () => {
-    const client = defaultCcxtFactory('binance', {});
+    const client = defaultCcxtFactory('binance', {}) as unknown as {
+      fetchCurrencies?: unknown;
+      timeout?: number;
+      options?: {
+        defaultType?: string;
+        fetchMarkets?: { types?: string[] };
+      };
+    };
     expect(client).toBeDefined();
     expect(typeof client.fetchCurrencies).toBe('function');
+    expect(client.options?.defaultType).toBe('spot');
+    expect(client.options?.fetchMarkets?.types).toEqual(['spot']);
+    expect(client.timeout).toBe(12000);
 
     expect(() => defaultCcxtFactory('invalid_exchange' as never, {})).toThrow(
       'Unsupported CCXT exchange',

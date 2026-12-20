@@ -2,12 +2,29 @@ import { redactSecrets, stripAnsi } from './daily-file-logger.js';
 
 const DEFAULT_MAX_LENGTH = 200;
 const MAX_AGGREGATE_ERRORS = 5;
+const MAX_DEPTH = 10;
 const CAUSE_SEPARATOR = ' | cause: ';
 const URL_REGEX = /(?:https?|wss?|postgres(?:ql)?|rediss?):\/\/\S+/gi;
 
 export interface SanitizeErrorOptions {
   secrets?: readonly (string | undefined)[];
   maxLength?: number;
+}
+
+function safeGet(obj: object, prop: string): unknown {
+  try {
+    return (obj as Record<string, unknown>)[prop];
+  } catch {
+    return undefined;
+  }
+}
+
+function safeHas(obj: object, prop: string): boolean {
+  try {
+    return prop in obj;
+  } catch {
+    return false;
+  }
 }
 
 function normalizeSecrets(secrets?: readonly (string | undefined)[]): readonly string[] {
@@ -30,11 +47,21 @@ function redactAndNormalize(raw: string, secrets: readonly string[]): string {
   return out.replace(/\s+/g, ' ').trim();
 }
 
+function sliceSafeUtf16(text: string, end: number): string {
+  if (end <= 0) return '';
+  if (end >= text.length) return text;
+  const code = text.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) {
+    return text.slice(0, end - 1);
+  }
+  return text.slice(0, end);
+}
+
 function capLength(text: string, maxLength: number): string {
   if (maxLength <= 0) return '';
   if (text.length <= maxLength) return text;
-  if (maxLength <= 3) return text.slice(0, maxLength);
-  return `${text.slice(0, maxLength - 3).trimEnd()}...`;
+  if (maxLength <= 3) return sliceSafeUtf16(text, maxLength);
+  return `${sliceSafeUtf16(text, maxLength - 3).trimEnd()}...`;
 }
 
 function formatWithCauseBudget(outer: string, cause: string, maxLength: number): string {
@@ -68,9 +95,14 @@ function extractMessageParts(
   err: unknown,
   secrets: readonly string[],
   seen: WeakSet<object>,
+  depth = 0,
 ): { main: string; cause: string } {
   if (err === null || err === undefined) {
     return { main: '', cause: '' };
+  }
+
+  if (depth > MAX_DEPTH) {
+    return { main: '[max-depth]', cause: '' };
   }
 
   if (typeof err === 'object') {
@@ -81,9 +113,13 @@ function extractMessageParts(
   }
 
   if (err instanceof Error) {
-    const rawCode = (err as Error & { code?: unknown }).code;
-    const code = typeof rawCode === 'string' && rawCode.trim() ? rawCode.trim() : undefined;
-    const message = redactAndNormalize(err.message || '', secrets);
+    const rawCode = safeGet(err, 'code');
+    const code =
+      typeof rawCode === 'string' && rawCode.trim()
+        ? redactAndNormalize(rawCode.trim(), secrets)
+        : undefined;
+    const rawMessage = safeGet(err, 'message');
+    const message = typeof rawMessage === 'string' ? redactAndNormalize(rawMessage, secrets) : '';
 
     let main = message;
     if (code) {
@@ -94,33 +130,39 @@ function extractMessageParts(
       }
     }
 
-    if (err instanceof AggregateError && Array.isArray(err.errors)) {
-      const slice = err.errors.slice(0, MAX_AGGREGATE_ERRORS);
-      const formattedErrors: string[] = [];
-      for (const item of slice) {
-        const parts = extractMessageParts(item, secrets, seen);
-        const text = parts.cause
-          ? `${parts.main}${parts.main ? CAUSE_SEPARATOR : ''}${parts.cause}`
-          : parts.main;
-        if (text) {
-          formattedErrors.push(text);
+    if (err instanceof AggregateError) {
+      const rawErrors = safeGet(err, 'errors');
+      if (Array.isArray(rawErrors)) {
+        const slice = rawErrors.slice(0, MAX_AGGREGATE_ERRORS);
+        const formattedErrors: string[] = [];
+        for (const item of slice) {
+          const parts = extractMessageParts(item, secrets, seen, depth + 1);
+          const text = parts.cause
+            ? `${parts.main}${parts.main ? CAUSE_SEPARATOR : ''}${parts.cause}`
+            : parts.main;
+          if (text) {
+            formattedErrors.push(text);
+          }
         }
-      }
-      if (err.errors.length > MAX_AGGREGATE_ERRORS) {
-        formattedErrors.push(`(+${err.errors.length - MAX_AGGREGATE_ERRORS} more)`);
-      }
-      const aggSummary = formattedErrors.join('; ');
-      if (aggSummary) {
-        main = main ? `${main}: ${aggSummary}` : aggSummary;
+        if (rawErrors.length > MAX_AGGREGATE_ERRORS) {
+          formattedErrors.push(`(+${rawErrors.length - MAX_AGGREGATE_ERRORS} more)`);
+        }
+        const aggSummary = formattedErrors.join('; ');
+        if (aggSummary) {
+          main = main ? `${main}: ${aggSummary}` : aggSummary;
+        }
       }
     }
 
     let cause = '';
-    if ('cause' in err && err.cause !== undefined && err.cause !== null) {
-      const causeParts = extractMessageParts(err.cause, secrets, seen);
-      cause = causeParts.cause
-        ? `${causeParts.main}${causeParts.main ? CAUSE_SEPARATOR : ''}${causeParts.cause}`
-        : causeParts.main;
+    if (safeHas(err, 'cause')) {
+      const rawCause = safeGet(err, 'cause');
+      if (rawCause !== undefined && rawCause !== null) {
+        const causeParts = extractMessageParts(rawCause, secrets, seen, depth + 1);
+        cause = causeParts.cause
+          ? `${causeParts.main}${causeParts.main ? CAUSE_SEPARATOR : ''}${causeParts.cause}`
+          : causeParts.main;
+      }
     }
 
     return { main, cause };
@@ -137,11 +179,14 @@ function extractMessageParts(
 }
 
 export function sanitizeErrorMessage(err: unknown, options?: SanitizeErrorOptions): string {
-  const maxLength = options?.maxLength ?? DEFAULT_MAX_LENGTH;
+  const maxLength =
+    options?.maxLength !== undefined && Number.isFinite(options.maxLength) && options.maxLength > 0
+      ? Math.floor(options.maxLength)
+      : DEFAULT_MAX_LENGTH;
   const secrets = normalizeSecrets(options?.secrets);
   const seen = new WeakSet<object>();
 
-  const { main, cause } = extractMessageParts(err, secrets, seen);
+  const { main, cause } = extractMessageParts(err, secrets, seen, 0);
   const result = formatWithCauseBudget(main, cause, maxLength);
-  return capLength(redactAndNormalize(result, secrets), maxLength);
+  return capLength(result, maxLength);
 }

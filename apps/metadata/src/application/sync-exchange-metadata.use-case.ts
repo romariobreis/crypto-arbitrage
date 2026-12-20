@@ -190,7 +190,7 @@ export class SyncExchangeMetadataUseCase {
         } catch (error: unknown) {
           this.logger.error('Failed to rehydrate preserved metadata in Redis cache', {
             exchange,
-            error: error instanceof Error ? error.message : String(error),
+            error: sanitizeErrorMessage(error),
           });
         }
       }
@@ -236,7 +236,7 @@ export class SyncExchangeMetadataUseCase {
     } catch (error: unknown) {
       this.logger.error('Failed to persist exchange metadata in Postgres', {
         exchange,
-        error: error instanceof Error ? error.message : String(error),
+        error: sanitizeErrorMessage(error),
       });
     }
 
@@ -245,7 +245,7 @@ export class SyncExchangeMetadataUseCase {
     } catch (error: unknown) {
       this.logger.error('Failed to cache exchange metadata in Redis', {
         exchange,
-        error: error instanceof Error ? error.message : String(error),
+        error: sanitizeErrorMessage(error),
       });
     }
   }

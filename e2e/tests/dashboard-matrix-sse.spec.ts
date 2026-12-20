@@ -87,7 +87,7 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
 
     // Filter 3: Favoritos (favorite only a single ENS-USDT route, not all routes of the pair)
     const ensFavRows = page.locator('tr[data-pair="ENS-USDT"]');
-    expect(await ensFavRows.count()).toBeGreaterThan(1);
+    await expect(ensFavRows.nth(1)).toBeVisible();
     const favEnsRoute = await ensFavRows.first().getAttribute('data-route');
     expect(favEnsRoute).toMatch(/^[a-z0-9_]+:[a-z0-9_]+$/);
     const favEnsRow = page.locator(`tr[data-pair="ENS-USDT"][data-route="${favEnsRoute}"]`);
@@ -97,7 +97,7 @@ test.describe('Dashboard matrix, SSE stream, and filters', () => {
     ]);
     expect(favPrefsRes.status()).toBe(200);
     const favPatchBody = favPrefsRes.request().postDataJSON() as { favoritePairs?: string[] };
-    expect(favPatchBody.favoritePairs).toContain(`ENS-USDT:${favEnsRoute}`);
+    expect(favPatchBody.favoritePairs).toEqual([`ENS-USDT:${favEnsRoute}`]);
     await expect(
       page.locator(
         'button[aria-pressed="true"][aria-label*="Favoritar"], button[aria-pressed="true"][aria-label*="Favorite"]',

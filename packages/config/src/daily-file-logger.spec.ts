@@ -67,15 +67,10 @@ describe('redactSecrets', () => {
     expect(redacted).not.toContain('xyz987');
   });
 
-  it('redacts Basic auth, quoted KV, colon KV, and exchange auth headers', () => {
+  it('redacts Basic auth, quoted KV, and colon KV', () => {
     const input = [
       'auth failed Basic c2VjcmV0OnBhc3M=',
       'api_key="my quoted key" secret=\'my single quoted\' token: colonToken123',
-      'ok-access-key: okk1 ok-access-sign: oks1 ok-access-passphrase: okp1',
-      'x-bapi-api-key: bk1 x-bapi-sign: bs1',
-      'cb-access-key: ck1 cb-access-sign: cs1 cb-access-passphrase: cp1',
-      'kc-api-key: kk1 kc-api-sign: ks1 kc-api-passphrase: kp1',
-      'x-mbx-apikey: mbx1',
     ].join('\n');
 
     const redacted = redactSecrets(input);
@@ -88,21 +83,109 @@ describe('redactSecrets', () => {
       'my quoted key',
       'my single quoted',
       'colonToken123',
-      'okk1',
-      'oks1',
-      'okp1',
-      'bk1',
-      'bs1',
-      'ck1',
-      'cs1',
-      'cp1',
-      'kk1',
-      'ks1',
-      'kp1',
-      'mbx1',
     ]) {
       expect(redacted).not.toContain(secret);
     }
+  });
+
+  it.each([
+    ['ok-access-key', 'okk1'],
+    ['ok-access-sign', 'oks1'],
+    ['ok-access-passphrase', 'okp1'],
+    ['x-bapi-api-key', 'bk1'],
+    ['x-bapi-sign', 'bs1'],
+    ['cb-access-key', 'ck1'],
+    ['cb-access-sign', 'cs1'],
+    ['cb-access-passphrase', 'cp1'],
+    ['kc-api-key', 'kk1'],
+    ['kc-api-sign', 'ks1'],
+    ['kc-api-passphrase', 'kp1'],
+    ['x-mbx-apikey', 'mbx1'],
+    ['x-mexc-apikey', 'mexc1'],
+    ['api-sign', 'krsign1'],
+    ['access-key', 'bgkey1'],
+    ['access-sign', 'bgsign1'],
+    ['access-passphrase', 'bgpass1'],
+    ['proxy-authorization', 'Basic proxyCred123'],
+  ])('redacts %s auth header on its own line', (header, value) => {
+    const redacted = redactSecrets(`${header}: ${value}`);
+    expect(redacted).toBe(`${header}: [REDACTED]`);
+    expect(redacted).not.toContain(value);
+  });
+
+  it('redacts prefixed keys, passwd/pwd/sig, and URL-encoded %3D/%26 query strings', () => {
+    const input = [
+      'access_token=AT_123',
+      'client_secret=CS_456',
+      'api_secret=AS_789',
+      'refresh_token=RT_101',
+      'private_key=PK_202',
+      'passwd=PW_303 pwd=PW_404 sig=SIG_505',
+      'https://example.com/cb?api_key%3DQENC_KEY%26signature%3DQENC_SIG%26ok=1',
+    ].join('\n');
+
+    const redacted = redactSecrets(input);
+    for (const secret of [
+      'AT_123',
+      'CS_456',
+      'AS_789',
+      'RT_101',
+      'PK_202',
+      'PW_303',
+      'PW_404',
+      'SIG_505',
+      'QENC_KEY',
+      'QENC_SIG',
+    ]) {
+      expect(redacted).not.toContain(secret);
+    }
+    expect(redacted).toContain('api_key%3D[REDACTED]%26signature%3D[REDACTED]%26ok=1');
+  });
+
+  it('redacts JSON values with escaped quotes and stringified escaped JSON', () => {
+    const withEscapedQuote = JSON.stringify({ api_key: 'foo"bar\\baz', ok: true });
+    const redactedJson = redactSecrets(withEscapedQuote);
+    expect(redactedJson).toBe('{"api_key":"[REDACTED]","ok":true}');
+
+    const nestedEscaped = JSON.stringify({
+      reason: JSON.stringify({
+        access_token: 'nestedTok123',
+        client_secret: 'nested"Sec456',
+        note: 'keep',
+      }),
+    });
+    const redactedNested = redactSecrets(nestedEscaped);
+    expect(redactedNested).not.toContain('nestedTok123');
+    expect(redactedNested).not.toContain('nested\\"Sec456');
+    expect(redactedNested).not.toContain('Sec456');
+    expect(redactedNested).toContain('keep');
+  });
+
+  it('redacts multi-cookie Cookie and Set-Cookie headers while preserving | cause:', () => {
+    const cookieLine = 'Cookie: sid=FAKE_1; auth=FAKE_2';
+    const redactedCookie = redactSecrets(cookieLine);
+    expect(redactedCookie).toBe('Cookie: [REDACTED]');
+    expect(redactedCookie).not.toContain('FAKE_1');
+    expect(redactedCookie).not.toContain('FAKE_2');
+
+    const setCookieLine = 'Set-Cookie: sid=FAKE_3; HttpOnly; Path=/ | cause: ECONNRESET';
+    const redactedSetCookie = redactSecrets(setCookieLine);
+    expect(redactedSetCookie).toBe('Set-Cookie: [REDACTED] | cause: ECONNRESET');
+  });
+
+  it('preserves | cause: after Authorization: Bearer header', () => {
+    const line = 'Authorization: Bearer tok123 | cause: ETIMEDOUT';
+    expect(redactSecrets(line)).toBe('Authorization: [REDACTED] | cause: ETIMEDOUT');
+  });
+
+  it('avoids ReDoS on long URL credential-like prefix', () => {
+    const payload = `http://${'a:'.repeat(20000)}`;
+    const start = performance.now();
+    const result = redactSecrets(payload);
+    const elapsedMs = performance.now() - start;
+
+    expect(elapsedMs).toBeLessThan(200);
+    expect(result).toBe(payload);
   });
 });
 

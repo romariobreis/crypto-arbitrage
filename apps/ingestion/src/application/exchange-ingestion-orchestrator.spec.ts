@@ -405,10 +405,8 @@ describe('ExchangeIngestionOrchestrator', () => {
       updateVolumeCache: () => {},
     };
 
-    let resolveInitialFetch!: () => void;
-    const initialFetchCalled = new Promise<void>((resolve) => {
-      resolveInitialFetch = resolve;
-    });
+    const volumeDebugCalls = () =>
+      logger.debug.mock.calls.filter((c) => c[0] === 'Volume refresh failed');
 
     let call = 0;
     const directFallback: RestFallbackPort = {
@@ -416,7 +414,6 @@ describe('ExchangeIngestionOrchestrator', () => {
       fetchAllTickers: async () => {
         call += 1;
         if (call === 1) {
-          resolveInitialFetch();
           throw new AggregateError(
             [
               Object.assign(new Error(''), { code: 'ECONNREFUSED' }),
@@ -427,7 +424,7 @@ describe('ExchangeIngestionOrchestrator', () => {
         }
         if (call === 2) {
           throw new Error(
-            'GET https://api.okx.com/api/v5/market/tickers?secret=topsecret123 failed',
+            'GET https://api.okx.com/api/v5/market/tickers?secret=topsecret123 failed Authorization: Bearer bearer-tok-456',
             {
               cause: Object.assign(new Error('timeout awaiting headers'), { code: 'ETIMEDOUT' }),
             },
@@ -455,34 +452,34 @@ describe('ExchangeIngestionOrchestrator', () => {
     });
 
     await orchestrator.start();
-    // Deterministically wait for the initial background refreshAllVolumes() call to complete
-    await initialFetchCalled;
-    await Promise.resolve();
-    await Promise.resolve();
-    await orchestrator.refreshAllVolumes(); // call 2: ETIMEDOUT + URL/secret
+    // Deterministically wait for the initial background refreshAllVolumes() call to log
+    await vi.waitFor(() => {
+      expect(volumeDebugCalls()).toHaveLength(1);
+    });
+    await orchestrator.refreshAllVolumes(); // call 2: ETIMEDOUT + URL/secret + Bearer token
     await orchestrator.refreshAllVolumes(); // call 3: cyclic cause
     await orchestrator.refreshAllVolumes(); // call 4: long message truncation
     await orchestrator.stop();
 
-    const volumeDebugCalls = logger.debug.mock.calls.filter(
-      (c) => c[0] === 'Volume refresh failed',
-    );
-    expect(volumeDebugCalls).toHaveLength(4);
-    expect(volumeDebugCalls[0]?.[1]?.error).toContain('ECONNREFUSED');
-    expect(volumeDebugCalls[0]?.[1]?.error).toContain('network unreachable');
+    const calls = volumeDebugCalls();
+    expect(calls).toHaveLength(4);
+    expect(calls[0]?.[1]?.error).toContain('ECONNREFUSED');
+    expect(calls[0]?.[1]?.error).toContain('network unreachable');
 
-    const timeoutMsg = String(volumeDebugCalls[1]?.[1]?.error);
+    const timeoutMsg = String(calls[1]?.[1]?.error);
     expect(timeoutMsg).toContain('ETIMEDOUT');
     expect(timeoutMsg).toContain('timeout awaiting headers');
     expect(timeoutMsg).toContain('[url]');
+    expect(timeoutMsg).toContain('[REDACTED]');
     expect(timeoutMsg).not.toContain('https://');
     expect(timeoutMsg).not.toContain('topsecret123');
+    expect(timeoutMsg).not.toContain('bearer-tok-456');
 
-    const cyclicMsg = String(volumeDebugCalls[2]?.[1]?.error);
+    const cyclicMsg = String(calls[2]?.[1]?.error);
     expect(cyclicMsg).toContain('cyclic failure');
     expect(cyclicMsg).toContain('[circular]');
 
-    const longMsg = String(volumeDebugCalls[3]?.[1]?.error);
+    const longMsg = String(calls[3]?.[1]?.error);
     expect(longMsg.length).toBeLessThanOrEqual(200);
     expect(longMsg.endsWith('...')).toBe(true);
   });

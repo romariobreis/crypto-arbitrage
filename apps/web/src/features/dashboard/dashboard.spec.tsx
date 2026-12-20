@@ -625,6 +625,115 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(screen.queryByTestId('opportunity-row-ENS-USDT')).not.toBeInTheDocument();
   });
 
+  it('strips corrupted favorite entries containing colons on toggle', async () => {
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const patchedBodies: Array<{ favoritePairs?: string[] }> = [];
+    const overlongEntry = `${'A'.repeat(55)}-USDT:okx:gateio`;
+    expect(overlongEntry.length).toBeGreaterThan(64);
+
+    let savedPrefs = {
+      theme: 'dark',
+      locale: 'pt-BR',
+      disabledRoutes: [] as string[],
+      favoritePairs: [
+        'ENS-USDT:okx',
+        'ENS-USDT:okx:okx',
+        'ENS-USDT:unknown:binance',
+        overlongEntry,
+        'BTC-USDT:okx:gateio',
+      ] as string[],
+    };
+
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const s = String(url);
+      if (s.includes('/v1/arbitrage/stream')) {
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              streamController = controller;
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      }
+      if (s.includes('/v1/auth/refresh')) {
+        return new Response(
+          JSON.stringify({
+            accessToken: 'jwt-fav-heal',
+            user: { id: 'u1', email: 'a@b.com', name: 'Tester', role: 'USER' },
+          }),
+          { status: 200 },
+        );
+      }
+      if (s.includes('/v1/users/me/preferences')) {
+        if (init?.method === 'PATCH' && typeof init.body === 'string') {
+          const patch = JSON.parse(init.body) as Partial<typeof savedPrefs>;
+          patchedBodies.push(patch);
+          savedPrefs = { ...savedPrefs, ...patch };
+        }
+        return new Response(JSON.stringify(savedPrefs), { status: 200 });
+      }
+      if (s.includes('/v1/fx/usdt-brl')) {
+        return new Response(
+          JSON.stringify({ rate: 5.7, source: 'awesomeapi', updatedAtMs: Date.now() }),
+          { status: 200 },
+        );
+      }
+      if (s.includes('/v1/health/exchanges')) {
+        return new Response(JSON.stringify({ generatedAtMs: Date.now(), exchanges: [] }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({ items: [], kpis: {} }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <MemoryRouter>
+              <DashboardPage />
+            </MemoryRouter>
+          </AuthProvider>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(streamController).not.toBeNull();
+    });
+
+    act(() => {
+      streamController!.enqueue(
+        encoder.encode(
+          `event: snapshot\ndata: ${JSON.stringify([
+            makeOpp({
+              id: 'ENS-USDT:okx:gateio',
+              pair: 'ENS-USDT',
+              buyExchange: 'okx',
+              sellExchange: 'gateio',
+            }),
+          ])}\n\n`,
+        ),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByLabelText('Favoritar ENS-USDT (OKX → Gate.io)'));
+
+    await waitFor(() => {
+      expect(patchedBodies[0]).toEqual({
+        favoritePairs: ['BTC-USDT:okx:gateio', 'ENS-USDT:okx:gateio'],
+      });
+    });
+  });
+
   it('caps SSE reconnect backoff at 16000ms after repeated failures', async () => {
     vi.useFakeTimers();
     setAccessToken('live-jwt');

@@ -86,7 +86,7 @@ describe('sanitizeErrorMessage', () => {
     expect(sanitizeErrorMessage(err)).toBe('Error: too many spaces');
   });
 
-  it('redacts JSON, Basic auth, quoted KV, colon KV, and exchange auth headers', () => {
+  it('redacts JSON, Basic auth, quoted KV, and colon KV', () => {
     const err = new Error(
       [
         '{"apiKey":"jsonKey123","secret":"jsonSec456"}',
@@ -94,18 +94,6 @@ describe('sanitizeErrorMessage', () => {
         'api_key="quotedVal1"',
         "password='quotedVal2'",
         'token: colonVal3',
-        'ok-access-key: okxKeyVal',
-        'ok-access-sign: okxSignVal',
-        'ok-access-passphrase: okxPassVal',
-        'x-bapi-api-key: bybitKeyVal',
-        'x-bapi-sign: bybitSignVal',
-        'cb-access-key: cbKeyVal',
-        'cb-access-sign: cbSignVal',
-        'cb-access-passphrase: cbPassVal',
-        'kc-api-key: kcKeyVal',
-        'kc-api-sign: kcSignVal',
-        'kc-api-passphrase: kcPassVal',
-        'x-mbx-apikey: binanceKeyVal',
       ].join(' '),
     );
 
@@ -117,18 +105,6 @@ describe('sanitizeErrorMessage', () => {
       'quotedVal1',
       'quotedVal2',
       'colonVal3',
-      'okxKeyVal',
-      'okxSignVal',
-      'okxPassVal',
-      'bybitKeyVal',
-      'bybitSignVal',
-      'cbKeyVal',
-      'cbSignVal',
-      'cbPassVal',
-      'kcKeyVal',
-      'kcSignVal',
-      'kcPassVal',
-      'binanceKeyVal',
     ]) {
       expect(result).not.toContain(leaked);
     }
@@ -136,6 +112,102 @@ describe('sanitizeErrorMessage', () => {
     expect(result).toContain('api_key="[REDACTED]"');
     expect(result).toContain("password='[REDACTED]'");
     expect(result).toContain('token: [REDACTED]');
+  });
+
+  it.each([
+    ['ok-access-key', 'okxKeyVal'],
+    ['ok-access-sign', 'okxSignVal'],
+    ['ok-access-passphrase', 'okxPassVal'],
+    ['x-bapi-api-key', 'bybitKeyVal'],
+    ['x-bapi-sign', 'bybitSignVal'],
+    ['cb-access-key', 'cbKeyVal'],
+    ['cb-access-sign', 'cbSignVal'],
+    ['cb-access-passphrase', 'cbPassVal'],
+    ['kc-api-key', 'kcKeyVal'],
+    ['kc-api-sign', 'kcSignVal'],
+    ['kc-api-passphrase', 'kcPassVal'],
+    ['x-mbx-apikey', 'binanceKeyVal'],
+    ['x-mexc-apikey', 'mexcKeyVal'],
+    ['api-sign', 'krakenSignVal'],
+    ['access-key', 'bitgetKeyVal'],
+    ['access-sign', 'bitgetSignVal'],
+    ['access-passphrase', 'bitgetPassVal'],
+    ['proxy-authorization', 'Basic proxyVal'],
+  ])('redacts %s auth header on its own line', (header, value) => {
+    const result = sanitizeErrorMessage(new Error(`${header}: ${value}`), { maxLength: 200 });
+    expect(result).toBe(`${header}: [REDACTED]`);
+    expect(result).not.toContain(value);
+  });
+
+  it('preserves | cause: ETIMEDOUT when outer message has Authorization: Bearer header', () => {
+    const err = new Error('Authorization: Bearer secretTok999', {
+      cause: new Error('ETIMEDOUT'),
+    });
+
+    const result = sanitizeErrorMessage(err);
+    expect(result).toBe('Authorization: [REDACTED] | cause: ETIMEDOUT');
+    expect(result).not.toContain('secretTok999');
+  });
+
+  it('sanitizes err.code containing a >200-char secret without leaking prefix', () => {
+    const longSecret = `SECRET_${'A'.repeat(240)}`;
+    const err = new Error('request failed') as Error & { code?: string };
+    err.code = `api_key=${longSecret}`;
+
+    const result = sanitizeErrorMessage(err);
+    expect(result).not.toContain('SECRET_AAAA');
+    expect(result).toContain('api_key=[REDACTED]');
+  });
+
+  it('caps deep non-cyclic cause chains at MAX_DEPTH with [max-depth]', () => {
+    let current = new Error('leaf-15');
+    for (let i = 14; i >= 0; i--) {
+      current = new Error(`level-${i}`, { cause: current });
+    }
+
+    const result = sanitizeErrorMessage(current, { maxLength: 1000 });
+    expect(result).toContain('[max-depth]');
+    expect(result).not.toContain('leaf-15');
+  });
+
+  it('handles throwing getters on message, code, and cause without crashing', () => {
+    const err = new Error('safe');
+    Object.defineProperty(err, 'message', {
+      get() {
+        throw new Error('message getter boom');
+      },
+    });
+    Object.defineProperty(err, 'code', {
+      get() {
+        throw new Error('code getter boom');
+      },
+    });
+    Object.defineProperty(err, 'cause', {
+      get() {
+        throw new Error('cause getter boom');
+      },
+    });
+
+    expect(() => sanitizeErrorMessage(err)).not.toThrow();
+    expect(sanitizeErrorMessage(err)).toBe('');
+  });
+
+  it('normalizes invalid maxLength values to default 200', () => {
+    const err = new Error('x'.repeat(300));
+    expect(sanitizeErrorMessage(err, { maxLength: 0 }).length).toBe(200);
+    expect(sanitizeErrorMessage(err, { maxLength: -10 }).length).toBe(200);
+    expect(sanitizeErrorMessage(err, { maxLength: Number.NaN }).length).toBe(200);
+    expect(sanitizeErrorMessage(err, { maxLength: Number.POSITIVE_INFINITY }).length).toBe(200);
+  });
+
+  it('does not split UTF-16 surrogate pairs when truncating', () => {
+    const err = new Error('🚀'.repeat(10));
+    const result = sanitizeErrorMessage(err, { maxLength: 10 });
+    expect(result.length).toBeLessThanOrEqual(10);
+    // Ensure no lone high surrogate at end of trimmed content before '...'
+    const beforeEllipsis = result.endsWith('...') ? result.slice(0, -3) : result;
+    const lastCode = beforeEllipsis.charCodeAt(beforeEllipsis.length - 1);
+    expect(lastCode >= 0xd800 && lastCode <= 0xdbff).toBe(false);
   });
 
   it('redacts explicit options.secrets (length >= 4) outside any URL and ignores short secrets', () => {
