@@ -2,7 +2,7 @@
 
 Module ID: `arbitrage-engine`
 Capability Map: [capability-map.md](./capability-map.md)
-Intent: [spot-arbitrage-platform.md](../../docs/intent/spot-arbitrage-platform.md)
+Intent: [spot-arbitrage-platform.md](../../docs/en/intent/spot-arbitrage-platform.md)
 Depends on: [SPEC-market-ingestion.md](./SPEC-market-ingestion.md), [SPEC-exchange-metadata.md](./SPEC-exchange-metadata.md)
 
 ## Objective

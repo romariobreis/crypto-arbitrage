@@ -2,7 +2,7 @@
 
 Module ID: `delivery-ci`
 Capability Map: [capability-map.md](./capability-map.md)
-Intent: [spot-arbitrage-platform.md](../docs/intent/spot-arbitrage-platform.md)
+Intent: [spot-arbitrage-platform.md](../../docs/pt-BR/intent/spot-arbitrage-platform.md)
 Depends on: [SPEC-web-dashboard.md](./SPEC-web-dashboard.md)
 
 ## Objective

@@ -2,7 +2,7 @@
 
 Module ID: `api-gateway`
 Capability Map: [capability-map.md](./capability-map.md)
-Intent: [spot-arbitrage-platform.md](../docs/intent/spot-arbitrage-platform.md)
+Intent: [spot-arbitrage-platform.md](../../docs/pt-BR/intent/spot-arbitrage-platform.md)
 Depends on: [SPEC-identity.md](./SPEC-identity.md), [SPEC-arbitrage-engine.md](./SPEC-arbitrage-engine.md)
 
 ## Objective
