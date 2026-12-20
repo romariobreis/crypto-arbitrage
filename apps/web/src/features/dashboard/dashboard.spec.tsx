@@ -152,7 +152,7 @@ describe('Dashboard components & SSE stream hook', () => {
             />
             <OpportunitiesTable
               items={items}
-              favoritePairs={['ENS-USDT']}
+              favoritePairs={['ENS-USDT:okx:gateio']}
               newIds={new Set(['ENS-USDT:okx:gateio'])}
               sortBy="netSpreadPct"
               sortDir="desc"
@@ -470,6 +470,150 @@ describe('Dashboard components & SSE stream hook', () => {
     fireEvent.click(screen.getByTestId('filter-spread-preset-1'));
     expect(window.sessionStorage.getItem('arb:dashboard:filters')).toContain('"spreadMin":1');
   }, 15_000);
+
+  it('favorites only the clicked opportunity when multiple routes share the same pair', async () => {
+    const encoder = new TextEncoder();
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const patchedBodies: Array<{ favoritePairs?: string[] }> = [];
+
+    let savedPrefs = {
+      theme: 'dark',
+      locale: 'pt-BR',
+      disabledRoutes: [] as string[],
+      favoritePairs: ['ENS-USDT'] as string[],
+    };
+
+    globalThis.fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const s = String(url);
+      if (s.includes('/v1/arbitrage/stream')) {
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              streamController = controller;
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      }
+      if (s.includes('/v1/auth/refresh')) {
+        return new Response(
+          JSON.stringify({
+            accessToken: 'jwt-fav',
+            user: { id: 'u1', email: 'a@b.com', name: 'Tester', role: 'USER' },
+          }),
+          { status: 200 },
+        );
+      }
+      if (s.includes('/v1/users/me/preferences')) {
+        if (init?.method === 'PATCH' && typeof init.body === 'string') {
+          const patch = JSON.parse(init.body) as Partial<typeof savedPrefs>;
+          patchedBodies.push(patch);
+          savedPrefs = { ...savedPrefs, ...patch };
+        }
+        return new Response(JSON.stringify(savedPrefs), { status: 200 });
+      }
+      if (s.includes('/v1/fx/usdt-brl')) {
+        return new Response(
+          JSON.stringify({ rate: 5.7, source: 'awesomeapi', updatedAtMs: Date.now() }),
+          { status: 200 },
+        );
+      }
+      if (s.includes('/v1/health/exchanges')) {
+        return new Response(JSON.stringify({ generatedAtMs: Date.now(), exchanges: [] }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({ items: [], kpis: {} }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <MemoryRouter>
+              <DashboardPage />
+            </MemoryRouter>
+          </AuthProvider>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(streamController).not.toBeNull();
+    });
+
+    const ensOkxGate = makeOpp({
+      id: 'ENS-USDT:okx:gateio',
+      pair: 'ENS-USDT',
+      buyExchange: 'okx',
+      sellExchange: 'gateio',
+    });
+    const ensBinanceBybit = makeOpp({
+      id: 'ENS-USDT:binance:bybit',
+      pair: 'ENS-USDT',
+      buyExchange: 'binance',
+      sellExchange: 'bybit',
+    });
+    const btcOkxGate = makeOpp({
+      id: 'BTC-USDT:okx:gateio',
+      pair: 'BTC-USDT',
+      buyExchange: 'okx',
+      sellExchange: 'gateio',
+    });
+
+    act(() => {
+      streamController!.enqueue(
+        encoder.encode(
+          `event: snapshot\ndata: ${JSON.stringify([ensOkxGate, ensBinanceBybit, btcOkxGate])}\n\n`,
+        ),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('opportunity-row-ENS-USDT')).toHaveLength(2);
+    });
+
+    const ensRows = screen.getAllByTestId('opportunity-row-ENS-USDT');
+    const okxGateRow = ensRows.find((row) => row.getAttribute('data-route') === 'okx:gateio')!;
+    const binanceBybitRow = ensRows.find(
+      (row) => row.getAttribute('data-route') === 'binance:bybit',
+    )!;
+    const okxGateFavBtn = okxGateRow.querySelector(
+      'button[aria-label="Favoritar ENS-USDT"]',
+    ) as HTMLButtonElement;
+    const binanceBybitFavBtn = binanceBybitRow.querySelector(
+      'button[aria-label="Favoritar ENS-USDT"]',
+    ) as HTMLButtonElement;
+
+    // Legacy bare-pair entry must not select multiple opportunity rows
+    expect(okxGateFavBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(binanceBybitFavBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(okxGateFavBtn);
+
+    expect(okxGateFavBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(binanceBybitFavBtn).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => {
+      expect(patchedBodies[0]).toEqual({
+        favoritePairs: ['ENS-USDT', 'ENS-USDT:okx:gateio'],
+      });
+    });
+
+    fireEvent.click(screen.getByTestId('filter-only-favorites'));
+    const filteredEnsRows = screen.getAllByTestId('opportunity-row-ENS-USDT');
+    expect(filteredEnsRows).toHaveLength(1);
+    expect(filteredEnsRows[0]).toHaveAttribute('data-route', 'okx:gateio');
+    expect(screen.queryByTestId('opportunity-row-BTC-USDT')).not.toBeInTheDocument();
+
+    // Toggling off removes only the clicked opportunity ID
+    fireEvent.click(okxGateFavBtn);
+    await waitFor(() => {
+      expect(patchedBodies[1]).toEqual({ favoritePairs: ['ENS-USDT'] });
+    });
+    expect(screen.queryByTestId('opportunity-row-ENS-USDT')).not.toBeInTheDocument();
+  });
 
   it('caps SSE reconnect backoff at 16000ms after repeated failures', async () => {
     vi.useFakeTimers();

@@ -141,6 +141,28 @@ describe('OpportunityFilterService', () => {
     expect(service.filterAndSummarize([], {}).kpis.bestSpread).toBe(0);
   });
 
+  it('filters only the favorited opportunity ID when multiple routes share the same pair', () => {
+    const opp1 = makeOpp({
+      id: 'ENS-USDT:okx:gateio',
+      pair: 'ENS-USDT',
+      buyExchange: 'okx',
+      sellExchange: 'gateio',
+    });
+    const opp2 = makeOpp({
+      id: 'ENS-USDT:binance:bybit',
+      pair: 'ENS-USDT',
+      buyExchange: 'binance',
+      sellExchange: 'bybit',
+    });
+
+    const res = service.filterAndSummarize([opp1, opp2], {
+      onlyFavorites: true,
+      favoritePairs: ['ENS-USDT:okx:gateio'],
+    });
+
+    expect(res.items.map((item) => item.id)).toEqual(['ENS-USDT:okx:gateio']);
+  });
+
   it('keeps boundary equality for spreadMin and volumeMin and excludes non-executable from netProfitableCount', () => {
     const exactBoundary = makeOpp({
       id: 'BOUND:okx:gateio',

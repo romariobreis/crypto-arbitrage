@@ -59,7 +59,11 @@ export class OpportunityFilterService {
         return false;
       }
 
-      if (filter.onlyFavorites && !favoriteSet.has(opp.pair.toUpperCase())) {
+      if (
+        filter.onlyFavorites &&
+        !favoriteSet.has(opp.id.toUpperCase()) &&
+        !favoriteSet.has(opp.pair.toUpperCase())
+      ) {
         return false;
       }
 

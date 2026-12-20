@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createZodDto } from '../../../../../common/pipes/zod-validation.pipe.js';
 
 const DISABLED_ROUTE_REGEX = /^[a-z0-9_]+:[a-z0-9_]+$/;
-const FAVORITE_PAIR_REGEX = /^[A-Z0-9]+-[A-Z0-9]+$/;
+const FAVORITE_ENTRY_REGEX = /^[A-Z0-9]+-[A-Z0-9]+(?::[a-z0-9_]+:[a-z0-9_]+)?$/;
 
 export const UpdatePreferencesSchema = z.object({
   theme: z.enum(['dark', 'light']).optional(),
@@ -12,7 +12,11 @@ export const UpdatePreferencesSchema = z.object({
     .max(100)
     .optional(),
   favoritePairs: z
-    .array(z.string().regex(FAVORITE_PAIR_REGEX, 'Expected format "BASE-QUOTE"'))
+    .array(
+      z
+        .string()
+        .regex(FAVORITE_ENTRY_REGEX, 'Expected format "BASE-QUOTE" or "BASE-QUOTE:buy:sell"'),
+    )
     .max(100)
     .optional(),
 });

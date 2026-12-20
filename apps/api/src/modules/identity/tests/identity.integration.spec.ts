@@ -414,7 +414,7 @@ describe('Identity HTTP + Prisma Integration', () => {
         theme: 'light',
         locale: 'en',
         disabledRoutes: ['binance:okx', 'kraken:mexc'],
-        favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+        favoritePairs: ['BTC-USDT', 'ETH-USDT', 'ENS-USDT:okx:gateio'],
       },
     });
     expect(patchRes.statusCode).toBe(200);
@@ -422,7 +422,7 @@ describe('Identity HTTP + Prisma Integration', () => {
       theme: 'light',
       locale: 'en',
       disabledRoutes: ['binance:okx', 'kraken:mexc'],
-      favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+      favoritePairs: ['BTC-USDT', 'ETH-USDT', 'ENS-USDT:okx:gateio'],
     });
 
     // Verify persisted on subsequent GET
@@ -436,7 +436,7 @@ describe('Identity HTTP + Prisma Integration', () => {
       theme: 'light',
       locale: 'en',
       disabledRoutes: ['binance:okx', 'kraken:mexc'],
-      favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+      favoritePairs: ['BTC-USDT', 'ETH-USDT', 'ENS-USDT:okx:gateio'],
     });
 
     // Partial update with only one field leaves others intact
@@ -451,7 +451,7 @@ describe('Identity HTTP + Prisma Integration', () => {
       theme: 'dark',
       locale: 'en',
       disabledRoutes: ['binance:okx', 'kraken:mexc'],
-      favoritePairs: ['BTC-USDT', 'ETH-USDT'],
+      favoritePairs: ['BTC-USDT', 'ETH-USDT', 'ENS-USDT:okx:gateio'],
     });
   });
 });

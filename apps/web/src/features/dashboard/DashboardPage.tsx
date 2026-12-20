@@ -251,15 +251,13 @@ export function DashboardPage() {
   );
 
   const handleToggleFavorite = useCallback(
-    (pair: string) => {
-      const upper = pair.toUpperCase();
-      const set = new Set(favoritePairsRef.current.map((p) => p.toUpperCase()));
-      if (set.has(upper)) {
-        set.delete(upper);
-      } else {
-        set.add(upper);
-      }
-      const next = Array.from(set);
+    (opportunityId: string) => {
+      const key = opportunityId.toUpperCase();
+      const current = favoritePairsRef.current;
+      const exists = current.some((entry) => entry.toUpperCase() === key);
+      const next = exists
+        ? current.filter((entry) => entry.toUpperCase() !== key)
+        : [...current, opportunityId];
       favoritePairsRef.current = next;
       setFavoritePairs(next);
       void savePreferences({ favoritePairs: next });
@@ -312,7 +310,7 @@ export function DashboardPage() {
       if (spreadMin > 0 && opp.netSpreadPct < spreadMin) return false;
       if (volumeMin > 0 && minLiq(opp) < volumeMin) return false;
       if (networkMatch && !opp.executable) return false;
-      if (onlyFavorites && !favSet.has(opp.pair.toUpperCase())) return false;
+      if (onlyFavorites && !favSet.has(opp.id.toUpperCase())) return false;
       return true;
     });
 
