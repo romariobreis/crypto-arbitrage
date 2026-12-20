@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { AppShell } from '../../app/layouts/AppShell.js';
-import { apiClient } from '../../shared/api/client.js';
+import { ApiError, apiClient } from '../../shared/api/client.js';
 import {
   EXCHANGE_LABELS,
   formatPct,
@@ -28,20 +28,21 @@ export function OpportunityDetailPage() {
     queryKey: ['opportunity-detail', id],
     queryFn: () => apiClient.getArbitrageDetail(id),
     enabled: Boolean(id),
-    refetchInterval: 5_000,
+    refetchInterval: (query) =>
+      query.state.error instanceof ApiError && query.state.error.status === 404 ? false : 5_000,
   });
 
   const { data: buyBook } = useQuery({
     queryKey: ['orderbook', detail?.buyExchange, detail?.pair],
     queryFn: () => apiClient.getOrderBook(detail!.buyExchange, detail!.pair),
-    enabled: Boolean(detail),
+    enabled: Boolean(detail) && !isError,
     refetchInterval: 10_000,
   });
 
   const { data: sellBook } = useQuery({
     queryKey: ['orderbook', detail?.sellExchange, detail?.pair],
     queryFn: () => apiClient.getOrderBook(detail!.sellExchange, detail!.pair),
-    enabled: Boolean(detail),
+    enabled: Boolean(detail) && !isError,
     refetchInterval: 10_000,
   });
 

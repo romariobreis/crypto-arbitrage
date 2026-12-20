@@ -3,10 +3,12 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyHelmet from '@fastify/helmet';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { attachDailyFileLogging } from '@arb/config';
 import { AppModule } from './app.module.js';
 import { loadApiEnv } from './config/env.js';
 
 async function bootstrap(): Promise<void> {
+  attachDailyFileLogging('api');
   const env = loadApiEnv();
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,

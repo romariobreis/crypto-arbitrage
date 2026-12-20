@@ -1,4 +1,4 @@
-import { loadEnv } from '@arb/config';
+import { attachDailyFileLogging, loadEnv } from '@arb/config';
 import { createPrismaClient } from '@arb/database';
 import { Redis } from 'ioredis';
 import { z } from 'zod';
@@ -46,6 +46,7 @@ function parseBands(raw: string): number[] {
 }
 
 async function bootstrap(): Promise<void> {
+  attachDailyFileLogging('arbitrage-engine');
   const env = loadEnv(EngineEnvSchema);
 
   const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 3 });

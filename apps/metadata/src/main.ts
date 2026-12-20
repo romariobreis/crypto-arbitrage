@@ -1,6 +1,6 @@
 import { Redis } from 'ioredis';
 import { z } from 'zod';
-import { loadEnv } from '@arb/config';
+import { attachDailyFileLogging, loadEnv } from '@arb/config';
 import { createPrismaClient } from '@arb/database';
 import { type Clock, type Logger } from '@arb/domain';
 import {
@@ -60,6 +60,7 @@ function createConsoleLogger(): Logger {
 }
 
 async function main(): Promise<void> {
+  attachDailyFileLogging('metadata');
   const env = loadEnv(MetadataEnvSchema);
   const logger = createConsoleLogger();
   const clock: Clock = {

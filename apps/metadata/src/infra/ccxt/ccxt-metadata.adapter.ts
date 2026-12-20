@@ -456,6 +456,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
         coin,
         takerFeeRate,
         estimated: takerFeeEstimated || hasMissingWithdrawFee,
+        takerFeeEstimated,
         networks,
         updatedAtMs,
       });
@@ -535,6 +536,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           withdrawFee,
           minWithdraw,
           confirmations: extractConfirmations(net.info),
+          withdrawFeeEstimated: withdrawEnabled && !hasFee,
         });
       }
       return { networks: mapped, hasMissingWithdrawFee };
@@ -569,6 +571,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
               ? currency.limits.withdraw.min
               : 0,
           confirmations: null,
+          withdrawFeeEstimated: withdrawEnabled && !hasFee,
         },
       ],
       hasMissingWithdrawFee: withdrawEnabled && !hasFee,

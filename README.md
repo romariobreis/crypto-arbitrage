@@ -51,6 +51,11 @@ docker compose -f infra/docker-compose.e2e.yml down -v
    ```
    Caddy automatically provisions TLS certificates for `APP_DOMAIN` and proxies `/v1/*` and `/v1/arbitrage/stream` to `api:3000`.
 
+## Daily Log Files
+
+- **Local development** (`pnpm dev:all` / `pnpm dev:mock`): Aggregated ANSI-stripped terminal output is written to `./logs/dev-YYYY-MM-DD.log` (UTC date, auto-rotating at midnight UTC).
+- **Production (Hostinger)**: Each backend service (`api`, `ingestion`, `metadata`, `arbitrage-engine`) mirrors stdout/stderr (ANSI-stripped) to `./logs/<service>-YYYY-MM-DD.log` via `LOG_DIR=/var/log/arb` mounted from `${APP_LOGS_DIR:-./logs}` and automatically prunes files older than `LOG_RETENTION_DAYS` (default `14`).
+
 ## CI/CD & GitHub Secrets
 
 Pushes to `main` trigger [`.github/workflows/main-e2e-deploy.yml`](.github/workflows/main-e2e-deploy.yml), which runs the E2E suite against `infra/docker-compose.e2e.yml` and then deploys to the VPS via SSH when `vars.VPS_DEPLOY_ENABLED` is set to `'true'`.

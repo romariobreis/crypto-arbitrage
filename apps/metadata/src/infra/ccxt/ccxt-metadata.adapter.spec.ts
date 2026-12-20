@@ -85,6 +85,7 @@ describe('CcxtMetadataAdapter', () => {
     const usdt = snapshots[0];
     expect(usdt?.coin).toBe('USDT');
     expect(usdt?.estimated).toBe(false);
+    expect(usdt?.takerFeeEstimated).toBe(false);
     expect(usdt?.takerFeeRate).toBe(0.001);
     expect(usdt?.networks).toEqual([
       {
@@ -95,6 +96,7 @@ describe('CcxtMetadataAdapter', () => {
         withdrawFee: 1,
         minWithdraw: 10,
         confirmations: 20,
+        withdrawFeeEstimated: false,
       },
       {
         network: 'ERC20',
@@ -104,6 +106,7 @@ describe('CcxtMetadataAdapter', () => {
         withdrawFee: 4.5,
         minWithdraw: 20,
         confirmations: 12,
+        withdrawFeeEstimated: false,
       },
     ]);
   });
@@ -190,7 +193,9 @@ describe('CcxtMetadataAdapter', () => {
 
     const missingFeeSnapshots = await adapterMissingFee.fetchExchangeMetadata('binance');
     expect(missingFeeSnapshots[0]?.takerFeeRate).toBe(0.001);
+    expect(missingFeeSnapshots[0]?.takerFeeEstimated).toBe(false);
     expect(missingFeeSnapshots[0]?.networks[0]?.withdrawFee).toBe(0);
+    expect(missingFeeSnapshots[0]?.networks[0]?.withdrawFeeEstimated).toBe(true);
     expect(missingFeeSnapshots[0]?.estimated).toBe(true);
   });
 

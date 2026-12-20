@@ -25,6 +25,7 @@ interface NetworkEvaluation {
   executable: boolean;
   infeasibleReason: InfeasibleReason | null;
   recommendedNetwork: string | null;
+  recommendedBuyNetwork: NetworkMetadata | null;
   compatibleNetworks: string[];
   withdrawFeeUsd: number | null;
 }
@@ -50,12 +51,16 @@ export class ArbitrageCalculatorService {
     const netProfitUsd = grossProfitUsd - takerBuyFeeUsd - takerSellFeeUsd - withdrawFeeUsd;
     const netSpreadPct = (netProfitUsd / notional) * 100;
 
-    const estimatedFees =
-      buyMeta === null ||
-      sellMeta === null ||
-      buyMeta.estimated ||
-      sellMeta.estimated ||
-      networkEval.withdrawFeeUsd === null;
+    const buyTakerEstimated =
+      buyMeta === null ? true : (buyMeta.takerFeeEstimated ?? buyMeta.estimated);
+    const sellTakerEstimated =
+      sellMeta === null ? true : (sellMeta.takerFeeEstimated ?? sellMeta.estimated);
+    const buyWithdrawEstimated = networkEval.recommendedBuyNetwork
+      ? (networkEval.recommendedBuyNetwork.withdrawFeeEstimated ??
+          (buyMeta?.takerFeeEstimated === undefined ? (buyMeta?.estimated ?? true) : false)) ||
+        networkEval.withdrawFeeUsd === null
+      : networkEval.withdrawFeeUsd === null;
+    const estimatedFees = buyTakerEstimated || sellTakerEstimated || buyWithdrawEstimated;
 
     return {
       id: `${pair}:${buyTick.exchange}:${sellTick.exchange}`,
@@ -89,6 +94,7 @@ export class ArbitrageCalculatorService {
         executable: false,
         infeasibleReason: 'NO_COMMON_NETWORK',
         recommendedNetwork: null,
+        recommendedBuyNetwork: null,
         compatibleNetworks: [],
         withdrawFeeUsd: null,
       };
@@ -112,6 +118,7 @@ export class ArbitrageCalculatorService {
         executable: false,
         infeasibleReason: 'NO_COMMON_NETWORK',
         recommendedNetwork: null,
+        recommendedBuyNetwork: null,
         compatibleNetworks: [],
         withdrawFeeUsd: null,
       };
@@ -123,6 +130,7 @@ export class ArbitrageCalculatorService {
         executable: false,
         infeasibleReason: 'WITHDRAW_SUSPENDED',
         recommendedNetwork: null,
+        recommendedBuyNetwork: null,
         compatibleNetworks: [],
         withdrawFeeUsd: null,
       };
@@ -134,6 +142,7 @@ export class ArbitrageCalculatorService {
         executable: false,
         infeasibleReason: 'DEPOSIT_SUSPENDED',
         recommendedNetwork: null,
+        recommendedBuyNetwork: null,
         compatibleNetworks: [],
         withdrawFeeUsd: null,
       };
@@ -142,6 +151,7 @@ export class ArbitrageCalculatorService {
     const ranked = active
       .map((p) => ({
         network: p.buy.network,
+        buyNet: p.buy,
         feeUsd: p.buy.withdrawFee * buyAsk,
       }))
       .sort((a, b) => a.feeUsd - b.feeUsd);
@@ -151,6 +161,7 @@ export class ArbitrageCalculatorService {
       executable: true,
       infeasibleReason: null,
       recommendedNetwork: best?.network ?? null,
+      recommendedBuyNetwork: best?.buyNet ?? null,
       compatibleNetworks: ranked.map((r) => r.network),
       withdrawFeeUsd: best ? best.feeUsd : null,
     };

@@ -9,6 +9,7 @@ export const NetworkMetadataSchema = z.object({
   withdrawFee: z.number().nonnegative(),
   minWithdraw: z.number().nonnegative(),
   confirmations: z.number().int().nonnegative().nullable(),
+  withdrawFeeEstimated: z.boolean().optional(),
 });
 
 export const ExchangeMetadataSnapshotSchema = z.object({
@@ -16,6 +17,7 @@ export const ExchangeMetadataSnapshotSchema = z.object({
   coin: z.string().regex(/^[A-Z0-9]+$/),
   takerFeeRate: z.number().nonnegative(),
   estimated: z.boolean(),
+  takerFeeEstimated: z.boolean().optional(),
   networks: z.array(NetworkMetadataSchema),
   updatedAtMs: z.number().int().positive(),
 });

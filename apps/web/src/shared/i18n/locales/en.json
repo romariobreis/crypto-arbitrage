@@ -236,7 +236,9 @@
       "tradeFees": "Trade fees (buy + sell)",
       "onChainWithdraw": "On-chain withdraw ({{network}})",
       "finalNetProfit": "Net profit:",
-      "offlineWarning": "Offline estimate — confirm against the order book before executing."
+      "offlineWarning": "Offline estimate — confirm against the order book before executing.",
+      "expired": "Opportunity expired",
+      "expiredWarning": "This opportunity has expired in the market. Return to the dashboard for active opportunities."
     },
     "notFound": "Opportunity not found or expired.",
     "infeasibleReasons": {
