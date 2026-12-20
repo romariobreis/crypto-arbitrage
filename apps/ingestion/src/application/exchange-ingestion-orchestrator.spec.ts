@@ -387,4 +387,68 @@ describe('ExchangeIngestionOrchestrator', () => {
     await expect(orchestrator.refreshAllVolumes()).resolves.toBeUndefined();
     await orchestrator.stop();
   });
+
+  it('logs non-empty error details when volume refresh rejects with empty message, cause, or AggregateError', async () => {
+    const { clock } = createFakeClock(1_000);
+    const logger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+
+    const primary: MarketDataSourcePort = {
+      exchange: 'okx',
+      start: async () => {},
+      stop: async () => {},
+      getLastTickAtMs: () => null,
+      updateVolumeCache: () => {},
+    };
+
+    let call = 0;
+    const directFallback: RestFallbackPort = {
+      exchange: 'okx',
+      fetchAllTickers: async () => {
+        call += 1;
+        if (call === 1) {
+          throw new AggregateError(
+            [
+              Object.assign(new Error(''), { code: 'ECONNREFUSED' }),
+              new Error('network unreachable'),
+            ],
+            '',
+          );
+        }
+        throw new Error('', {
+          cause: Object.assign(new Error('timeout awaiting headers'), { code: 'ETIMEDOUT' }),
+        });
+      },
+    };
+
+    const orchestrator = new ExchangeIngestionOrchestrator({
+      bundles: [{ exchange: 'okx', primary, directFallback }],
+      publisher: {
+        publishTick: async () => {},
+        publishBatch: async () => {},
+        close: async () => {},
+      },
+      healthReporter: { reportHealth: async () => {} },
+      clock,
+      logger,
+    });
+
+    await orchestrator.start();
+    // Initial background refreshAllVolumes() handles call === 1
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await orchestrator.refreshAllVolumes();
+    await orchestrator.stop();
+
+    const volumeDebugCalls = logger.debug.mock.calls.filter(
+      (c) => c[0] === 'Volume refresh failed',
+    );
+    expect(volumeDebugCalls).toHaveLength(2);
+    expect(volumeDebugCalls[0]?.[1]?.error).toContain('ECONNREFUSED');
+    expect(volumeDebugCalls[0]?.[1]?.error).toContain('network unreachable');
+    expect(volumeDebugCalls[1]?.[1]?.error).toContain('timeout awaiting headers');
+  });
 });

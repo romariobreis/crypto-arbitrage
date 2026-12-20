@@ -106,11 +106,45 @@ const DEPOSIT_WITHDRAW_FEES_TIMEOUT_MS = 8_000;
 const SENSITIVE_KV_REGEX =
   /(api[_-]?key|secret|signature|passphrase|authorization|x-mbx-apikey)\s*[:=]\s*(?:bearer\s+)?[^\s,;}"']+/gi;
 
+function extractErrorDetail(err: unknown, depth = 0): string {
+  if (depth > 3 || err === null || err === undefined) {
+    return '';
+  }
+  if (!(err instanceof Error)) {
+    return String(err).trim();
+  }
+  const message = err.message.trim();
+  const code =
+    'code' in err && (typeof err.code === 'string' || typeof err.code === 'number')
+      ? String(err.code).trim()
+      : '';
+  const aggregateParts =
+    err instanceof AggregateError
+      ? err.errors.map((inner) => extractErrorDetail(inner, depth + 1)).filter(Boolean)
+      : [];
+  const causeDetail = 'cause' in err ? extractErrorDetail(err.cause, depth + 1) : '';
+
+  const parts: string[] = [];
+  if (message) {
+    parts.push(message);
+  }
+  if (aggregateParts.length > 0) {
+    parts.push(aggregateParts.join('; '));
+  }
+  if (causeDetail && causeDetail !== message) {
+    parts.push(causeDetail);
+  }
+  if (parts.length === 0 && code) {
+    parts.push(code);
+  }
+  return parts.join(' ');
+}
+
 export function sanitizeErrorMessage(
   err: unknown,
   secrets?: readonly (string | undefined)[],
 ): string {
-  const raw = err instanceof Error ? err.message : String(err);
+  const raw = extractErrorDetail(err);
   let cleaned = raw
     .replace(/https?:\/\/\S+/gi, '[url]')
     .replace(SENSITIVE_KV_REGEX, '$1=[redacted]')
@@ -139,6 +173,27 @@ export function readExchangeCredentials(
   return { apiKey, secret, password };
 }
 
+export function buildCcxtClientConfig(
+  credentials: ExchangeApiCredentials,
+): Record<string, unknown> {
+  const config: Record<string, unknown> = {
+    enableRateLimit: true,
+    timeout: 12000,
+    options: {
+      defaultType: 'spot',
+      fetchMarkets: { types: ['spot'] },
+    },
+  };
+  if (credentials.apiKey && credentials.secret) {
+    config.apiKey = credentials.apiKey;
+    config.secret = credentials.secret;
+    if (credentials.password) {
+      config.password = credentials.password;
+    }
+  }
+  return config;
+}
+
 function defaultCcxtFactory(
   exchange: ExchangeId,
   credentials: ExchangeApiCredentials,
@@ -151,19 +206,7 @@ function defaultCcxtFactory(
     throw new Error(`Unsupported CCXT exchange: ${exchange} (${ccxtExchangeId})`);
   }
 
-  const config: Record<string, unknown> = {
-    enableRateLimit: true,
-    timeout: 12000,
-  };
-  if (credentials.apiKey && credentials.secret) {
-    config.apiKey = credentials.apiKey;
-    config.secret = credentials.secret;
-    if (credentials.password) {
-      config.password = credentials.password;
-    }
-  }
-
-  return new ExchangeClass(config);
+  return new ExchangeClass(buildCcxtClientConfig(credentials));
 }
 
 function extractConfirmations(info: Record<string, unknown> | undefined): number | null {

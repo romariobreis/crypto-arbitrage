@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { type Clock, type Logger } from '@arb/domain';
 import { NetworkNormalizerService } from '../../domain/services/network-normalizer.service.js';
 import {
+  buildCcxtClientConfig,
   CCXT_EXCHANGE_MAP,
   CcxtMetadataAdapter,
   type CcxtCurrencyEntry,
@@ -1282,6 +1283,49 @@ describe('CcxtMetadataAdapter', () => {
     expect(sol?.estimated).toBe(true);
     expect(ada?.networks[0]?.withdrawFeeEstimated).toBe(false);
     expect(ada?.estimated).toBe(false);
+  });
+
+  it('configures CCXT clients for spot markets only via buildCcxtClientConfig', () => {
+    const config = buildCcxtClientConfig({ apiKey: 'k', secret: 's', password: 'p' });
+    expect(config).toMatchObject({
+      enableRateLimit: true,
+      timeout: 12000,
+      apiKey: 'k',
+      secret: 's',
+      password: 'p',
+      options: {
+        defaultType: 'spot',
+        fetchMarkets: { types: ['spot'] },
+      },
+    });
+  });
+
+  it('extracts Error.cause, code, and AggregateError details and redacts secrets in sanitizeErrorMessage', () => {
+    const nestedCause = Object.assign(
+      new Error('connect ECONNREFUSED https://api.okx.com/v5?token=my-super-secret'),
+      { code: 'ECONNREFUSED' },
+    );
+    const wrapped = new Error('okx GET https://api.okx.com/foo fetch failed:', {
+      cause: nestedCause,
+    });
+    const cleaned = sanitizeErrorMessage(wrapped, ['my-super-secret']);
+    expect(cleaned).toContain('[url]');
+    expect(cleaned).toContain('connect ECONNREFUSED');
+    expect(cleaned).not.toContain('https://');
+    expect(cleaned).not.toContain('my-super-secret');
+
+    const agg = new AggregateError(
+      [Object.assign(new Error(''), { code: 'ENETUNREACH' }), new Error('socket hang up')],
+      '',
+    );
+    const aggMsg = sanitizeErrorMessage(agg);
+    expect(aggMsg).toContain('ENETUNREACH');
+    expect(aggMsg).toContain('socket hang up');
+
+    const emptyWithCause = new Error('', {
+      cause: Object.assign(new Error(''), { code: 'EAI_AGAIN' }),
+    });
+    expect(sanitizeErrorMessage(emptyWithCause)).toContain('EAI_AGAIN');
   });
 });
 

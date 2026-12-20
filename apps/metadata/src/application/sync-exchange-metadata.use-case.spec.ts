@@ -375,6 +375,73 @@ describe('SyncExchangeMetadataUseCase', () => {
     );
   });
 
+  it('uses default maxConcurrency <= 2 when not specified', async () => {
+    const { clock } = createFakeClock(1_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback: ConservativeFallbackProviderPort = new ConservativeFallbackTable();
+
+    let active = 0;
+    let peakConcurrency = 0;
+
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => {
+        active += 1;
+        peakConcurrency = Math.max(peakConcurrency, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return [makeSnapshot(exchange, 'USDT', clock.nowMs())];
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      createNoopLogger(),
+    );
+
+    const summary = await useCase.execute();
+
+    expect(summary.liveCount).toBe(EXCHANGE_IDS.length);
+    expect(peakConcurrency).toBeLessThanOrEqual(2);
+    expect(peakConcurrency).toBeGreaterThan(0);
+  });
+
+  it('includes Error.cause details while redacting URLs in sanitizeErrorMessage', async () => {
+    const { clock } = createFakeClock(50_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+    const logger = createNoopLogger();
+
+    const cause = Object.assign(new Error('connect ETIMEDOUT https://api.okx.com/internal'), {
+      code: 'ETIMEDOUT',
+    });
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async () => {
+        throw new Error('okx GET https://api.okx.com/foo fetch failed:', { cause });
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      logger,
+      { exchanges: ['okx'] },
+    );
+
+    const summary = await useCase.execute();
+    const result = summary.results[0];
+
+    expect(result?.error).toContain('[url]');
+    expect(result?.error).toContain('connect ETIMEDOUT');
+    expect(result?.error).not.toContain('https://');
+  });
+
   it('catches errors thrown inside handleExchangeFailure without crashing execute', async () => {
     const { clock } = createFakeClock(60_000_000);
     const { repository, cache } = createInMemoryStores();

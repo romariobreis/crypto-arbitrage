@@ -10,14 +10,48 @@ import {
 } from '../domain/ports/metadata-repository.port.js';
 
 export const DEFAULT_METADATA_SYNC_INTERVAL_MS = 5 * 60 * 1000;
-export const DEFAULT_MAX_CONCURRENCY = 4;
+export const DEFAULT_MAX_CONCURRENCY = 2;
 export const DEFAULT_EXCHANGE_TIMEOUT_MS = 30_000;
 export const DEFAULT_SNAPSHOT_PRESERVATION_MS = 60 * 60 * 1000;
 
 const MAX_ERROR_MESSAGE_LENGTH = 200;
 
+function extractErrorDetail(err: unknown, depth = 0): string {
+  if (depth > 3 || err === null || err === undefined) {
+    return '';
+  }
+  if (!(err instanceof Error)) {
+    return String(err).trim();
+  }
+  const message = err.message.trim();
+  const code =
+    'code' in err && (typeof err.code === 'string' || typeof err.code === 'number')
+      ? String(err.code).trim()
+      : '';
+  const aggregateParts =
+    err instanceof AggregateError
+      ? err.errors.map((inner) => extractErrorDetail(inner, depth + 1)).filter(Boolean)
+      : [];
+  const causeDetail = 'cause' in err ? extractErrorDetail(err.cause, depth + 1) : '';
+
+  const parts: string[] = [];
+  if (message) {
+    parts.push(message);
+  }
+  if (aggregateParts.length > 0) {
+    parts.push(aggregateParts.join('; '));
+  }
+  if (causeDetail && causeDetail !== message) {
+    parts.push(causeDetail);
+  }
+  if (parts.length === 0 && code) {
+    parts.push(code);
+  }
+  return parts.join(' ');
+}
+
 function sanitizeErrorMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
+  const raw = extractErrorDetail(err);
   const cleaned = raw
     .replace(/https?:\/\/\S+/gi, '[url]')
     .replace(/\s+/g, ' ')
