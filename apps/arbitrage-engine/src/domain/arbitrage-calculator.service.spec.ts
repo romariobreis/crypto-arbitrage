@@ -257,4 +257,471 @@ describe('RouteEvaluatorService & ArbitrageCalculatorService', () => {
     // gross $50 - buyFee $1.00 - sellFee $1.05 - defaultWithdraw $5.00 = $42.95
     expect(opp.netProfitUsd).toBeCloseTo(42.95, 4);
   });
+
+  it('does not set estimatedFees when only sell exchange has a missing withdraw fee', () => {
+    const buyMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta('okx', [
+        {
+          network: 'ARBITRUM',
+          rawNetwork: 'ARB1',
+          depositEnabled: true,
+          withdrawEnabled: true,
+          withdrawFee: 0.1,
+          minWithdraw: 0.05,
+          confirmations: 2,
+          withdrawFeeEstimated: false,
+        },
+      ]),
+      takerFeeEstimated: false,
+      estimated: false,
+    };
+    const sellMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta(
+        'gateio',
+        [
+          {
+            network: 'ARBITRUM',
+            rawNetwork: 'ARBITRUM',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 0,
+            minWithdraw: 0.05,
+            confirmations: 2,
+            withdrawFeeEstimated: true,
+          },
+        ],
+        0.001,
+        true,
+      ),
+      takerFeeEstimated: false,
+    };
+
+    const opp = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta,
+      sellMeta,
+      updatedAtMs: nowMs,
+    });
+
+    expect(opp.executable).toBe(true);
+    expect(opp.recommendedNetwork).toBe('ARBITRUM');
+    expect(opp.estimatedFees).toBe(false);
+  });
+
+  it('does not set estimatedFees when buy exchange has missing withdraw fee only on an unused network', () => {
+    const buyMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta(
+        'okx',
+        [
+          {
+            network: 'ARBITRUM',
+            rawNetwork: 'ARB1',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 0.1,
+            minWithdraw: 0.05,
+            confirmations: 2,
+            withdrawFeeEstimated: false,
+          },
+          {
+            network: 'ERC20',
+            rawNetwork: 'ETH',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 0,
+            minWithdraw: 0.1,
+            confirmations: 12,
+            withdrawFeeEstimated: true,
+          },
+        ],
+        0.001,
+        true,
+      ),
+      takerFeeEstimated: false,
+    };
+    const sellMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta('gateio', [
+        {
+          network: 'ARBITRUM',
+          rawNetwork: 'ARBITRUM',
+          depositEnabled: true,
+          withdrawEnabled: true,
+          withdrawFee: 0.2,
+          minWithdraw: 0.05,
+          confirmations: 2,
+          withdrawFeeEstimated: false,
+        },
+      ]),
+      takerFeeEstimated: false,
+      estimated: false,
+    };
+
+    const opp = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta,
+      sellMeta,
+      updatedAtMs: nowMs,
+    });
+
+    expect(opp.executable).toBe(true);
+    expect(opp.recommendedNetwork).toBe('ARBITRUM');
+    expect(opp.estimatedFees).toBe(false);
+  });
+
+  it('sets estimatedFees when buy exchange has withdrawFeeEstimated: true on the recommended network', () => {
+    const buyMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta(
+        'okx',
+        [
+          {
+            network: 'ARBITRUM',
+            rawNetwork: 'ARB1',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 0,
+            minWithdraw: 0.05,
+            confirmations: 2,
+            withdrawFeeEstimated: true,
+          },
+        ],
+        0.001,
+        true,
+      ),
+      takerFeeEstimated: false,
+    };
+    const sellMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta('gateio', [
+        {
+          network: 'ARBITRUM',
+          rawNetwork: 'ARBITRUM',
+          depositEnabled: true,
+          withdrawEnabled: true,
+          withdrawFee: 0.2,
+          minWithdraw: 0.05,
+          confirmations: 2,
+          withdrawFeeEstimated: false,
+        },
+      ]),
+      takerFeeEstimated: false,
+      estimated: false,
+    };
+
+    const opp = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta,
+      sellMeta,
+      updatedAtMs: nowMs,
+    });
+
+    expect(opp.executable).toBe(true);
+    expect(opp.recommendedNetwork).toBe('ARBITRUM');
+    expect(opp.estimatedFees).toBe(true);
+  });
+
+  it('sets estimatedFees when takerFeeEstimated is true on buy leg only', () => {
+    const net = {
+      network: 'ARBITRUM',
+      rawNetwork: 'ARBITRUM',
+      depositEnabled: true,
+      withdrawEnabled: true,
+      withdrawFee: 0.1,
+      minWithdraw: 0.05,
+      confirmations: 2,
+      withdrawFeeEstimated: false,
+    };
+    const opp = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta: { ...makeMeta('okx', [net], 0.001, true), takerFeeEstimated: true },
+      sellMeta: { ...makeMeta('gateio', [net], 0.001, false), takerFeeEstimated: false },
+      updatedAtMs: nowMs,
+    });
+
+    expect(opp.estimatedFees).toBe(true);
+  });
+
+  it('sets estimatedFees when takerFeeEstimated is true on sell leg only', () => {
+    const net = {
+      network: 'ARBITRUM',
+      rawNetwork: 'ARBITRUM',
+      depositEnabled: true,
+      withdrawEnabled: true,
+      withdrawFee: 0.1,
+      minWithdraw: 0.05,
+      confirmations: 2,
+      withdrawFeeEstimated: false,
+    };
+    const opp = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta: { ...makeMeta('okx', [net], 0.001, false), takerFeeEstimated: false },
+      sellMeta: { ...makeMeta('gateio', [net], 0.001, true), takerFeeEstimated: true },
+      updatedAtMs: nowMs,
+    });
+
+    expect(opp.estimatedFees).toBe(true);
+  });
+
+  it('falls back to legacy estimated flag when granular fields are undefined', () => {
+    const net = {
+      network: 'ARBITRUM',
+      rawNetwork: 'ARBITRUM',
+      depositEnabled: true,
+      withdrawEnabled: true,
+      withdrawFee: 0.1,
+      minWithdraw: 0.05,
+      confirmations: 2,
+    };
+    const oppTrue = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta: makeMeta('okx', [net], 0.001, true),
+      sellMeta: makeMeta('gateio', [net], 0.001, false),
+      updatedAtMs: nowMs,
+    });
+    const oppFalse = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta: makeMeta('okx', [net], 0.001, false),
+      sellMeta: makeMeta('gateio', [net], 0.001, false),
+      updatedAtMs: nowMs,
+    });
+
+    expect(oppTrue.estimatedFees).toBe(true);
+    expect(oppFalse.estimatedFees).toBe(false);
+  });
+
+  it('marks estimatedFees=true when only buyMeta or only sellMeta is null', () => {
+    const net = {
+      network: 'ARBITRUM',
+      rawNetwork: 'ARBITRUM',
+      depositEnabled: true,
+      withdrawEnabled: true,
+      withdrawFee: 0.1,
+      minWithdraw: 0.05,
+      confirmations: 2,
+      withdrawFeeEstimated: false,
+    };
+    const meta = { ...makeMeta('okx', [net], 0.001, false), takerFeeEstimated: false };
+
+    const nullBuy = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta: null,
+      sellMeta: { ...meta, exchange: 'gateio' },
+      updatedAtMs: nowMs,
+    });
+    const nullSell = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta: meta,
+      sellMeta: null,
+      updatedAtMs: nowMs,
+    });
+
+    expect(nullBuy.estimatedFees).toBe(true);
+    expect(nullSell.estimatedFees).toBe(true);
+  });
+
+  it('keeps netProfitUsd unchanged regardless of withdrawFeeEstimated flag', () => {
+    const baseNet = {
+      network: 'ARBITRUM',
+      rawNetwork: 'ARBITRUM',
+      depositEnabled: true,
+      withdrawEnabled: true,
+      withdrawFee: 0.2,
+      minWithdraw: 0.05,
+      confirmations: 2,
+    };
+    const oppConfirmed = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta: {
+        ...makeMeta('okx', [{ ...baseNet, withdrawFeeEstimated: false }], 0.001, false),
+        takerFeeEstimated: false,
+      },
+      sellMeta: {
+        ...makeMeta('gateio', [{ ...baseNet, withdrawFeeEstimated: false }], 0.001, false),
+        takerFeeEstimated: false,
+      },
+      updatedAtMs: nowMs,
+    });
+    const oppEstimated = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta: {
+        ...makeMeta('okx', [{ ...baseNet, withdrawFeeEstimated: true }], 0.001, true),
+        takerFeeEstimated: false,
+      },
+      sellMeta: {
+        ...makeMeta('gateio', [{ ...baseNet, withdrawFeeEstimated: false }], 0.001, false),
+        takerFeeEstimated: false,
+      },
+      updatedAtMs: nowMs,
+    });
+
+    expect(oppConfirmed.estimatedFees).toBe(false);
+    expect(oppEstimated.estimatedFees).toBe(true);
+    expect(oppEstimated.netProfitUsd).toBeCloseTo(oppConfirmed.netProfitUsd, 6);
+  });
+
+  it('does not flag estimatedFees when an estimated common network is not the recommended one', () => {
+    const buyMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta(
+        'okx',
+        [
+          {
+            network: 'ARBITRUM',
+            rawNetwork: 'ARB1',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 0.1,
+            minWithdraw: 0.05,
+            confirmations: 2,
+            withdrawFeeEstimated: false,
+          },
+          {
+            network: 'ERC20',
+            rawNetwork: 'ETH',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 1.0,
+            minWithdraw: 0.1,
+            confirmations: 12,
+            withdrawFeeEstimated: true,
+          },
+        ],
+        0.001,
+        true,
+      ),
+      takerFeeEstimated: false,
+    };
+    const sellMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta('gateio', [
+        {
+          network: 'ARBITRUM',
+          rawNetwork: 'ARBITRUM',
+          depositEnabled: true,
+          withdrawEnabled: true,
+          withdrawFee: 0.2,
+          minWithdraw: 0.05,
+          confirmations: 2,
+          withdrawFeeEstimated: false,
+        },
+        {
+          network: 'ERC20',
+          rawNetwork: 'ETH',
+          depositEnabled: true,
+          withdrawEnabled: true,
+          withdrawFee: 1.0,
+          minWithdraw: 0.1,
+          confirmations: 12,
+          withdrawFeeEstimated: false,
+        },
+      ]),
+      takerFeeEstimated: false,
+      estimated: false,
+    };
+
+    const opp = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta,
+      sellMeta,
+      updatedAtMs: nowMs,
+    });
+
+    expect(opp.executable).toBe(true);
+    expect(opp.recommendedNetwork).toBe('ARBITRUM');
+    expect(opp.compatibleNetworks).toEqual(['ARBITRUM', 'ERC20']);
+    expect(opp.estimatedFees).toBe(false);
+  });
+
+  it('deprioritizes estimated-zero fee networks when a non-estimated common network exists', () => {
+    const buyMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta(
+        'okx',
+        [
+          {
+            network: 'ERC20',
+            rawNetwork: 'ETH',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 0,
+            minWithdraw: 0.1,
+            confirmations: 12,
+            withdrawFeeEstimated: true,
+          },
+          {
+            network: 'ARBITRUM',
+            rawNetwork: 'ARB1',
+            depositEnabled: true,
+            withdrawEnabled: true,
+            withdrawFee: 0.1,
+            minWithdraw: 0.05,
+            confirmations: 2,
+            withdrawFeeEstimated: false,
+          },
+        ],
+        0.001,
+        true,
+      ),
+      takerFeeEstimated: false,
+    };
+    const sellMeta: ExchangeMetadataSnapshot = {
+      ...makeMeta('gateio', [
+        {
+          network: 'ERC20',
+          rawNetwork: 'ETH',
+          depositEnabled: true,
+          withdrawEnabled: true,
+          withdrawFee: 1.0,
+          minWithdraw: 0.1,
+          confirmations: 12,
+          withdrawFeeEstimated: false,
+        },
+        {
+          network: 'ARBITRUM',
+          rawNetwork: 'ARBITRUM',
+          depositEnabled: true,
+          withdrawEnabled: true,
+          withdrawFee: 0.2,
+          minWithdraw: 0.05,
+          confirmations: 2,
+          withdrawFeeEstimated: false,
+        },
+      ]),
+      takerFeeEstimated: false,
+      estimated: false,
+    };
+
+    const opp = calculator.calculate({
+      pair: 'ENS-USDT',
+      buyTick: makeTick('okx', 9.95, 10.0, nowMs),
+      sellTick: makeTick('gateio', 10.5, 10.55, nowMs),
+      buyMeta,
+      sellMeta,
+      updatedAtMs: nowMs,
+    });
+
+    expect(opp.executable).toBe(true);
+    expect(opp.recommendedNetwork).toBe('ARBITRUM');
+    expect(opp.compatibleNetworks).toEqual(['ARBITRUM', 'ERC20']);
+    expect(opp.estimatedFees).toBe(false);
+  });
 });

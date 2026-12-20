@@ -2,7 +2,7 @@
 
 Module ID: `foundation`
 Capability Map: [capability-map.md](./capability-map.md)
-Intent: [spot-arbitrage-platform.md](../docs/intent/spot-arbitrage-platform.md)
+Intent: [spot-arbitrage-platform.md](../../docs/pt-BR/intent/spot-arbitrage-platform.md)
 
 ## Objective
 
@@ -79,8 +79,9 @@ crypto-arbitrage/
 │   ├── docker-compose.dev.yml   # Postgres 16 + Redis 7 para desenvolvimento/testes
 │   └── docker-compose.prod.yml  # Reservado para módulo delivery-ci
 ├── e2e/                     # Reservado para módulo delivery-ci (Playwright)
-├── docs/intent/             # Declaração de intenção confirmada
-├── spec/                    # Capability Map e especificações por módulo
+├── docs/{en,pt-BR}/intent/  # Declaração de intenção confirmada
+├── spec/{en,pt-BR}/         # Capability Map e especificações por módulo
+├── tasks/{en,pt-BR}/        # Plano de implementação e checklist de tarefas
 ├── .github/workflows/       # CI (PR checks + futuro E2E no merge para main)
 ├── .env.example
 ├── package.json

@@ -25,8 +25,26 @@ interface NetworkEvaluation {
   executable: boolean;
   infeasibleReason: InfeasibleReason | null;
   recommendedNetwork: string | null;
+  recommendedBuyNetwork: NetworkMetadata | null;
   compatibleNetworks: string[];
   withdrawFeeUsd: number | null;
+}
+
+function isTakerEstimated(meta: ExchangeMetadataSnapshot | null): boolean {
+  return meta === null ? true : (meta.takerFeeEstimated ?? meta.estimated);
+}
+
+function isWithdrawEstimated(
+  net: NetworkMetadata | null,
+  meta: ExchangeMetadataSnapshot | null,
+): boolean {
+  if (net === null) {
+    return true;
+  }
+  return (
+    net.withdrawFeeEstimated ??
+    (meta?.takerFeeEstimated === undefined ? (meta?.estimated ?? true) : false)
+  );
 }
 
 export class ArbitrageCalculatorService {
@@ -51,11 +69,9 @@ export class ArbitrageCalculatorService {
     const netSpreadPct = (netProfitUsd / notional) * 100;
 
     const estimatedFees =
-      buyMeta === null ||
-      sellMeta === null ||
-      buyMeta.estimated ||
-      sellMeta.estimated ||
-      networkEval.withdrawFeeUsd === null;
+      isTakerEstimated(buyMeta) ||
+      isTakerEstimated(sellMeta) ||
+      isWithdrawEstimated(networkEval.recommendedBuyNetwork, buyMeta);
 
     return {
       id: `${pair}:${buyTick.exchange}:${sellTick.exchange}`,
@@ -89,6 +105,7 @@ export class ArbitrageCalculatorService {
         executable: false,
         infeasibleReason: 'NO_COMMON_NETWORK',
         recommendedNetwork: null,
+        recommendedBuyNetwork: null,
         compatibleNetworks: [],
         withdrawFeeUsd: null,
       };
@@ -112,6 +129,7 @@ export class ArbitrageCalculatorService {
         executable: false,
         infeasibleReason: 'NO_COMMON_NETWORK',
         recommendedNetwork: null,
+        recommendedBuyNetwork: null,
         compatibleNetworks: [],
         withdrawFeeUsd: null,
       };
@@ -123,6 +141,7 @@ export class ArbitrageCalculatorService {
         executable: false,
         infeasibleReason: 'WITHDRAW_SUSPENDED',
         recommendedNetwork: null,
+        recommendedBuyNetwork: null,
         compatibleNetworks: [],
         withdrawFeeUsd: null,
       };
@@ -134,25 +153,37 @@ export class ArbitrageCalculatorService {
         executable: false,
         infeasibleReason: 'DEPOSIT_SUSPENDED',
         recommendedNetwork: null,
+        recommendedBuyNetwork: null,
         compatibleNetworks: [],
         withdrawFeeUsd: null,
       };
     }
 
     const ranked = active
-      .map((p) => ({
-        network: p.buy.network,
-        feeUsd: p.buy.withdrawFee * buyAsk,
-      }))
-      .sort((a, b) => a.feeUsd - b.feeUsd);
+      .map((p) => {
+        const estimatedZero = isWithdrawEstimated(p.buy, buyMeta) && p.buy.withdrawFee === 0;
+        return {
+          network: p.buy.network,
+          buyNet: p.buy,
+          feeUsd: p.buy.withdrawFee * buyAsk,
+          estimatedZero,
+        };
+      })
+      .sort((a, b) => {
+        if (a.estimatedZero !== b.estimatedZero) {
+          return a.estimatedZero ? 1 : -1;
+        }
+        return a.feeUsd - b.feeUsd;
+      });
 
-    const best = ranked[0];
+    const best = ranked[0]!;
     return {
       executable: true,
       infeasibleReason: null,
-      recommendedNetwork: best?.network ?? null,
+      recommendedNetwork: best.network,
+      recommendedBuyNetwork: best.buyNet,
       compatibleNetworks: ranked.map((r) => r.network),
-      withdrawFeeUsd: best ? best.feeUsd : null,
+      withdrawFeeUsd: best.feeUsd,
     };
   }
 }

@@ -1,4 +1,4 @@
-import { loadEnv } from '@arb/config';
+import { attachDailyFileLogging, loadEnv } from '@arb/config';
 import { createPrismaClient } from '@arb/database';
 import { Redis } from 'ioredis';
 import { z } from 'zod';
@@ -46,6 +46,7 @@ function parseBands(raw: string): number[] {
 }
 
 async function bootstrap(): Promise<void> {
+  const logHandle = attachDailyFileLogging('arbitrage-engine');
   const env = loadEnv(EngineEnvSchema);
 
   const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 3 });
@@ -155,6 +156,7 @@ async function bootstrap(): Promise<void> {
         console.error('[ArbitrageEngine] prisma.$disconnect error:', (err as Error).message);
       }
     }
+    logHandle.dispose();
     process.exit(0);
   };
 

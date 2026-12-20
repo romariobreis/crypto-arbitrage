@@ -117,20 +117,25 @@ describe('OpportunityDetail components & page', () => {
     const user = userEvent.setup();
 
     const { rerender } = render(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={detail} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={detail} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     await waitFor(() => {
       expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent(
-        'Estimativa top-of-book (offline)',
+        'Oportunidade encerrada',
       );
     });
     expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
-      'Estimativa offline — confirme no livro de ofertas antes de executar.',
+      'Esta oportunidade já expirou no mercado. Volte ao painel para oportunidades ativas.',
     );
     expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent('OPERAÇÃO VIÁVEL');
+    expect(screen.getByTestId('calculator-mode-badge')).not.toHaveTextContent(
+      'Estimativa top-of-book (offline)',
+    );
 
     await user.click(screen.getByTestId('calculator-preset-5000'));
     expect(screen.getByTestId('calculator-input')).toHaveValue(5000);
@@ -151,22 +156,49 @@ describe('OpportunityDetail components & page', () => {
     expect(screen.queryByTestId('calculator-validation-hint')).not.toBeInTheDocument();
 
     rerender(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator
-          detail={makeDetail({
-            executable: false,
-            infeasibleReason: 'NO_COMMON_NETWORK',
-            sellBid: 9.8,
-          })}
-        />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator
+            detail={makeDetail({
+              executable: false,
+              infeasibleReason: 'NO_COMMON_NETWORK',
+              sellBid: 9.8,
+            })}
+          />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
     await waitFor(() => {
       expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
-        'Estimativa offline — confirme no livro de ofertas antes de executar.',
+        'Esta oportunidade já expirou no mercado. Volte ao painel para oportunidades ativas.',
       );
     });
     expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent('OPERAÇÃO VIÁVEL');
+  });
+
+  it('falls back to offline estimate on non-404 errors (e.g. 500) on initial amount', async () => {
+    globalThis.fetch = vi.fn(
+      async () => new Response(null, { status: 500 }),
+    ) as unknown as typeof fetch;
+    const detail = makeDetail();
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <NetProfitCalculator detail={detail} />
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('calculator-mode-badge')).toHaveTextContent(
+        'Estimativa top-of-book (offline)',
+      );
+    });
+    expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
+      'Estimativa offline — confirme no livro de ofertas antes de executar.',
+    );
+    expect(screen.getByTestId('calculator-mode-badge')).not.toHaveTextContent(
+      'Oportunidade encerrada',
+    );
   });
 
   it('shows Calculando... without amber offline flash when changing preset while simulation is pending', async () => {
@@ -488,9 +520,11 @@ describe('OpportunityDetail components & page', () => {
     }) as unknown as typeof fetch;
 
     const { rerender } = render(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={detail} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={detail} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     await waitFor(() => {
@@ -498,9 +532,11 @@ describe('OpportunityDetail components & page', () => {
     });
 
     rerender(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     // Must remain VWAP Servidor both before and while refresh fetch is in flight
@@ -570,9 +606,11 @@ describe('OpportunityDetail components & page', () => {
     }) as unknown as typeof fetch;
 
     const { rerender } = render(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={detail} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={detail} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     await waitFor(() => {
@@ -581,9 +619,11 @@ describe('OpportunityDetail components & page', () => {
     expect(screen.getByTestId('calculator-net-usd')).toHaveTextContent('+$46.95');
 
     rerender(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     await waitFor(() => expect(simCallCount).toBe(2));

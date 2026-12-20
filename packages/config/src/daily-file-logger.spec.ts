@@ -1,0 +1,525 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  attachDailyFileLogging,
+  DailyFileLogWriter,
+  redactSecrets,
+  stripAnsi,
+} from './daily-file-logger.js';
+
+function utcDateOffset(base: Date, daysOffset: number): string {
+  const ms =
+    Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate()) +
+    daysOffset * 86_400_000;
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+describe('stripAnsi', () => {
+  it('removes ANSI color and style escape codes', () => {
+    const input = '\x1b[32m[api]\x1b[0m \x1b[1;31merror\x1b[0m occurred';
+    expect(stripAnsi(input)).toBe('[api] error occurred');
+  });
+
+  it('removes OSC sequences and control characters', () => {
+    const input =
+      '\x1b]0;window title\x07ok\x1b]8;;https://example.com\x1b\\link\x00\x08\x0b\x0c\x1f\x7f\t\n';
+    expect(stripAnsi(input)).toBe('oklink\t\n');
+  });
+
+  it('returns plain text unchanged', () => {
+    expect(stripAnsi('plain log line')).toBe('plain log line');
+  });
+});
+
+describe('redactSecrets', () => {
+  it('redacts Bearer tokens, URL credentials, and key/value secrets', () => {
+    const input = [
+      'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def',
+      'postgres://alice:s3cr3tPass@db.internal:5432/app',
+      'redis://:supersecret@redis:6379',
+      'api_key=MYKEY123 api-key=OTHER secret=TOPSECRET token=TOK1 password=PW1 signature=SIG999',
+      'url?api_key=QKEY&signature=QSIG&cookie=session123',
+      '{"apiKey":"abc123","passphrase":"p1","normal":"ok"}',
+      'Authorization: Basic xyz987',
+    ].join('\n');
+
+    const redacted = redactSecrets(input);
+    expect(redacted).toContain('Authorization: [REDACTED]');
+    expect(redacted).toContain('postgres://[REDACTED]@db.internal:5432/app');
+    expect(redacted).toContain('redis://[REDACTED]@redis:6379');
+    expect(redacted).toContain('api_key=[REDACTED]');
+    expect(redacted).toContain('signature=[REDACTED]');
+    expect(redacted).toContain('cookie=[REDACTED]');
+    expect(redacted).toContain('"apiKey":"[REDACTED]"');
+    expect(redacted).toContain('"passphrase":"[REDACTED]"');
+    expect(redacted).toContain('"normal":"ok"');
+    expect(redacted).not.toContain('eyJhbGciOiJIUzI1NiJ9');
+    expect(redacted).not.toContain('s3cr3tPass');
+    expect(redacted).not.toContain('supersecret');
+    expect(redacted).not.toContain('MYKEY123');
+    expect(redacted).not.toContain('SIG999');
+    expect(redacted).not.toContain('QKEY');
+    expect(redacted).not.toContain('QSIG');
+    expect(redacted).not.toContain('session123');
+    expect(redacted).not.toContain('abc123');
+    expect(redacted).not.toContain('xyz987');
+  });
+});
+
+describe('DailyFileLogWriter', () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(path.join(os.tmpdir(), 'arb-daily-log-'));
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('creates logDir and writes ANSI-stripped, secret-redacted output to UTC daily file', async () => {
+    const nestedDir = path.join(tempDir, 'nested', 'logs');
+    const writer = new DailyFileLogWriter({
+      service: 'api',
+      logDir: nestedDir,
+      now: () => new Date('2026-12-20T14:30:00.000Z'),
+    });
+
+    try {
+      writer.write('\x1b[36mhello\x1b[0m Bearer super-secret-jwt\n');
+      writer.write(Buffer.from('world api_key=abc123\n', 'utf8'));
+      writer.write('');
+      await writer.flush();
+
+      const expectedFile = path.join(nestedDir, 'api-2026-12-20.log');
+      expect(writer.getCurrentFilePath()).toBe(expectedFile);
+      expect(readFileSync(expectedFile, 'utf8')).toBe(
+        'hello Bearer [REDACTED]\nworld api_key=[REDACTED]\n',
+      );
+    } finally {
+      writer.dispose();
+    }
+  });
+
+  it('appends to the existing file on the same UTC day without truncating', async () => {
+    const now = () => new Date('2026-12-20T10:00:00.000Z');
+    const first = new DailyFileLogWriter({ service: 'api', logDir: tempDir, now });
+    first.write('line-one\n');
+    await first.flush();
+    first.dispose();
+
+    const second = new DailyFileLogWriter({ service: 'api', logDir: tempDir, now });
+    second.write('line-two\n');
+    await second.flush();
+    second.dispose();
+
+    const logFile = path.join(tempDir, 'api-2026-12-20.log');
+    expect(readFileSync(logFile, 'utf8')).toBe('line-one\nline-two\n');
+  });
+
+  it('rotates to a new file across UTC boundary', async () => {
+    let currentTime = new Date('2026-12-20T23:59:59.000Z');
+    const writer = new DailyFileLogWriter({
+      service: 'api',
+      logDir: tempDir,
+      now: () => currentTime,
+    });
+
+    try {
+      writer.write('day-one\n');
+      await writer.flush();
+
+      currentTime = new Date('2026-12-21T01:00:00.000Z');
+      writer.write('day-two\n');
+      await writer.flush();
+
+      expect(writer.getCurrentFilePath()).toBe(path.join(tempDir, 'api-2026-12-21.log'));
+      expect(readFileSync(path.join(tempDir, 'api-2026-12-20.log'), 'utf8')).toBe('day-one\n');
+      expect(readFileSync(path.join(tempDir, 'api-2026-12-21.log'), 'utf8')).toBe('day-two\n');
+    } finally {
+      writer.dispose();
+    }
+  });
+
+  it('prunes old logs on startup, rollover, and multi-day gaps', async () => {
+    writeFileSync(path.join(tempDir, 'metadata-2026-12-10.log'), 'old\n', 'utf8');
+    writeFileSync(path.join(tempDir, 'metadata-2026-12-15.log'), 'borderline\n', 'utf8');
+    writeFileSync(path.join(tempDir, 'metadata-2026-12-18.log'), 'recent\n', 'utf8');
+    writeFileSync(path.join(tempDir, 'metadata-2026-12-20.log'), 'today\n', 'utf8');
+
+    let currentTime = new Date('2026-12-20T12:00:00.000Z');
+    const writer = new DailyFileLogWriter({
+      service: 'metadata',
+      logDir: tempDir,
+      retentionDays: 5,
+      now: () => currentTime,
+    });
+
+    try {
+      // Startup prune: cutoff is 2026-12-15
+      expect(existsSync(path.join(tempDir, 'metadata-2026-12-10.log'))).toBe(false);
+      expect(existsSync(path.join(tempDir, 'metadata-2026-12-15.log'))).toBe(true);
+      expect(existsSync(path.join(tempDir, 'metadata-2026-12-18.log'))).toBe(true);
+
+      // Rollover prune: cutoff is 2026-12-16
+      currentTime = new Date('2026-12-21T00:01:00.000Z');
+      writer.write('next-day\n');
+      await writer.flush();
+      expect(existsSync(path.join(tempDir, 'metadata-2026-12-15.log'))).toBe(false);
+      expect(existsSync(path.join(tempDir, 'metadata-2026-12-18.log'))).toBe(true);
+
+      // Multi-day gap prune: jump to 2026-12-30, cutoff is 2026-12-25
+      currentTime = new Date('2026-12-30T08:00:00.000Z');
+      writer.write('after-gap\n');
+      await writer.flush();
+      expect(existsSync(path.join(tempDir, 'metadata-2026-12-18.log'))).toBe(false);
+      expect(existsSync(path.join(tempDir, 'metadata-2026-12-20.log'))).toBe(false);
+      expect(existsSync(path.join(tempDir, 'metadata-2026-12-21.log'))).toBe(false);
+      expect(existsSync(path.join(tempDir, 'metadata-2026-12-30.log'))).toBe(true);
+    } finally {
+      writer.dispose();
+    }
+  });
+
+  it('leaves non-matching files and other services untouched', () => {
+    const keepFiles = [
+      'api-2026-11-01.log.gz',
+      'api-2026-11-01.log.bak',
+      'api-2026-13-99.log',
+      'api-2026-02-31.log',
+      'api-gateway-2026-11-01.log',
+      'api-notes.txt',
+    ];
+    for (const file of keepFiles) {
+      writeFileSync(path.join(tempDir, file), 'keep\n', 'utf8');
+    }
+    writeFileSync(path.join(tempDir, 'api-2026-11-01.log'), 'prune\n', 'utf8');
+
+    const writer = new DailyFileLogWriter({
+      service: 'api',
+      logDir: tempDir,
+      retentionDays: 5,
+      now: () => new Date('2026-12-20T12:00:00.000Z'),
+    });
+    writer.dispose();
+
+    expect(existsSync(path.join(tempDir, 'api-2026-11-01.log'))).toBe(false);
+    for (const file of keepFiles) {
+      expect(existsSync(path.join(tempDir, file))).toBe(true);
+    }
+  });
+
+  it('escapes regex special characters in service name when pruning', () => {
+    writeFileSync(path.join(tempDir, 'a.b-2026-11-01.log'), 'prune\n', 'utf8');
+    writeFileSync(path.join(tempDir, 'axb-2026-11-01.log'), 'keep\n', 'utf8');
+
+    const writer = new DailyFileLogWriter({
+      service: 'a.b',
+      logDir: tempDir,
+      retentionDays: 5,
+      now: () => new Date('2026-12-20T12:00:00.000Z'),
+    });
+    writer.dispose();
+
+    expect(existsSync(path.join(tempDir, 'a.b-2026-11-01.log'))).toBe(false);
+    expect(existsSync(path.join(tempDir, 'axb-2026-11-01.log'))).toBe(true);
+  });
+
+  it('returns empty currentFilePath and disables stickily on invalid logDir', () => {
+    const blockingFile = path.join(tempDir, 'not-a-dir');
+    writeFileSync(blockingFile, 'blocker', 'utf8');
+    const onDisable = vi.fn();
+
+    const writer = new DailyFileLogWriter({
+      service: 'api',
+      logDir: blockingFile,
+      retentionDays: 0,
+      onDisable,
+    });
+
+    expect(writer.getCurrentFilePath()).toBe('');
+    expect(() => writer.write('should-not-throw\n')).not.toThrow();
+    expect(() => writer.write('still-disabled\n')).not.toThrow();
+    expect(onDisable).toHaveBeenCalledTimes(1);
+    expect(writer.getCurrentFilePath()).toBe('');
+    writer.dispose();
+  });
+
+  it('handles Buffer input, empty stripped input, write exceptions, and non-Error disable', async () => {
+    const onDisable = vi.fn();
+    const writer = new DailyFileLogWriter({
+      service: 'api',
+      logDir: tempDir,
+      onDisable,
+      now: () => new Date('2026-12-20T12:00:00.000Z'),
+    });
+
+    // Empty after stripAnsi -> no-op
+    writer.write('\x1b[32m\x1b[0m');
+    // Direct Uint8Array chunk
+    writer.write(Buffer.from('buffer-chunk\n', 'utf8'));
+    await writer.flush();
+    expect(readFileSync(path.join(tempDir, 'api-2026-12-20.log'), 'utf8')).toContain(
+      'buffer-chunk\n',
+    );
+
+    // Sync exception from stream.write triggers handleWriteError safely.
+    const internal = writer as unknown as {
+      currentStream?: { write: () => boolean };
+      disable: (err: unknown) => void;
+    };
+    const brokenStream = internal.currentStream!;
+    brokenStream.write = () => {
+      throw new Error('sync write boom');
+    };
+    expect(() => writer.write('trigger-error\n')).not.toThrow();
+
+    // Non-Error disable reason formats cleanly via String(err).
+    internal.disable('string-failure');
+    expect(onDisable).toHaveBeenCalledWith(expect.stringContaining('string-failure'));
+
+    // Flush after disable is a safe no-op.
+    await writer.flush();
+    writer.dispose();
+  });
+
+  it('never breaks stdout/stderr when writer.write throws inside attachDailyFileLogging', () => {
+    const writeSpy = vi.spyOn(DailyFileLogWriter.prototype, 'write').mockImplementation(() => {
+      throw new Error('unexpected mirror failure');
+    });
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const handle = attachDailyFileLogging('api', { logDir: tempDir });
+    try {
+      expect(() => process.stdout.write('hello\n')).not.toThrow();
+      expect(stdoutSpy).toHaveBeenCalled();
+    } finally {
+      handle.dispose();
+      stdoutSpy.mockRestore();
+      writeSpy.mockRestore();
+    }
+  });
+});
+
+describe('attachDailyFileLogging', () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(path.join(os.tmpdir(), 'arb-attach-log-'));
+    vi.stubEnv('LOG_DIR', '');
+    vi.stubEnv('LOG_RETENTION_DAYS', '');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('is a no-op when LOG_DIR is unset or whitespace-only', () => {
+    const origStdout = process.stdout.write;
+    const origStderr = process.stderr.write;
+
+    const unsetHandle = attachDailyFileLogging('api');
+    expect(process.stdout.write).toBe(origStdout);
+    expect(process.stderr.write).toBe(origStderr);
+    unsetHandle.dispose();
+
+    vi.stubEnv('LOG_DIR', '   ');
+    const wsHandle = attachDailyFileLogging('api');
+    expect(process.stdout.write).toBe(origStdout);
+    expect(process.stderr.write).toBe(origStderr);
+    wsHandle.dispose();
+  });
+
+  it.each(['invalid', '0', '-3', ''])(
+    'falls back to 14-day retention when LOG_RETENTION_DAYS is %j',
+    async (rawRetention) => {
+      const today = new Date();
+      const day13 = utcDateOffset(today, -13);
+      const day15 = utcDateOffset(today, -15);
+      const subDir = path.join(tempDir, `case-${rawRetention || 'empty'}`);
+      const keepPath = path.join(subDir, `api-${day13}.log`);
+      const prunePath = path.join(subDir, `api-${day15}.log`);
+
+      const seedWriter = new DailyFileLogWriter({ service: 'api', logDir: subDir });
+      seedWriter.dispose();
+      writeFileSync(keepPath, 'keep\n', 'utf8');
+      writeFileSync(prunePath, 'prune\n', 'utf8');
+
+      vi.stubEnv('LOG_DIR', subDir);
+      vi.stubEnv('LOG_RETENTION_DAYS', rawRetention);
+
+      const handle = attachDailyFileLogging('api');
+      await handle.flush?.();
+      handle.dispose();
+
+      expect(existsSync(keepPath)).toBe(true);
+      expect(existsSync(prunePath)).toBe(false);
+    },
+  );
+
+  it('floors fractional LOG_RETENTION_DAYS values (5.9 -> 5)', async () => {
+    const today = new Date();
+    const day5 = utcDateOffset(today, -5);
+    const day6 = utcDateOffset(today, -6);
+    const keepPath = path.join(tempDir, `api-${day5}.log`);
+    const prunePath = path.join(tempDir, `api-${day6}.log`);
+
+    writeFileSync(keepPath, 'keep\n', 'utf8');
+    writeFileSync(prunePath, 'prune\n', 'utf8');
+
+    vi.stubEnv('LOG_DIR', tempDir);
+    vi.stubEnv('LOG_RETENTION_DAYS', '5.9');
+
+    const handle = attachDailyFileLogging('api');
+    await handle.flush?.();
+    handle.dispose();
+
+    expect(existsSync(keepPath)).toBe(true);
+    expect(existsSync(prunePath)).toBe(false);
+  });
+
+  it('reads LOG_DIR and LOG_RETENTION_DAYS from process.env with no options', async () => {
+    const today = new Date();
+    const todayStr = today.toISOString().slice(0, 10);
+    const oldStr = utcDateOffset(today, -4);
+    const oldPath = path.join(tempDir, `api-${oldStr}.log`);
+    writeFileSync(oldPath, 'old\n', 'utf8');
+
+    vi.stubEnv('LOG_DIR', tempDir);
+    vi.stubEnv('LOG_RETENTION_DAYS', '3');
+
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const handle = attachDailyFileLogging('api');
+    try {
+      process.stdout.write('env-configured-line\n');
+      await handle.flush?.();
+
+      const todayPath = path.join(tempDir, `api-${todayStr}.log`);
+      expect(existsSync(oldPath)).toBe(false);
+      expect(readFileSync(todayPath, 'utf8')).toBe('env-configured-line\n');
+    } finally {
+      handle.dispose();
+      stdoutSpy.mockRestore();
+    }
+  });
+
+  it('mirrors stdout/stderr, decodes split UTF-8 chunks, redacts secrets, and restores on dispose', async () => {
+    const origStdout = process.stdout.write;
+    const origStderr = process.stderr.write;
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const mockedStdout = process.stdout.write;
+    const mockedStderr = process.stderr.write;
+
+    const handle = attachDailyFileLogging('arbitrage-engine', {
+      logDir: tempDir,
+      retentionDays: 7,
+      now: () => new Date('2026-12-20T10:00:00.000Z'),
+    });
+
+    try {
+      const emojiBuf = Buffer.from('🚀', 'utf8');
+      process.stdout.write(emojiBuf.subarray(0, 2));
+      process.stdout.write(emojiBuf.subarray(2));
+      process.stdout.write('\x1b[32m out\x1b[0m\n');
+      process.stderr.write('\x1b[31merr signature=deadbeef\x1b[0m\n');
+      await handle.flush?.();
+
+      expect(stdoutSpy).toHaveBeenCalled();
+      expect(stderrSpy).toHaveBeenCalled();
+
+      const logPath = path.join(tempDir, 'arbitrage-engine-2026-12-20.log');
+      expect(readFileSync(logPath, 'utf8')).toBe('🚀 out\nerr signature=[REDACTED]\n');
+    } finally {
+      handle.dispose();
+      handle.dispose();
+      expect(process.stdout.write).toBe(mockedStdout);
+      expect(process.stderr.write).toBe(mockedStderr);
+      stdoutSpy.mockRestore();
+      stderrSpy.mockRestore();
+      process.stdout.write = origStdout;
+      process.stderr.write = origStderr;
+    }
+  });
+
+  it('retries mkdir once on stream error then disables with single warning', async () => {
+    const onDisable = vi.fn();
+    const writer = new DailyFileLogWriter({
+      service: 'api',
+      logDir: tempDir,
+      onDisable,
+      now: () => new Date('2026-12-20T12:00:00.000Z'),
+    });
+
+    const internal = writer as unknown as {
+      currentStream?: NodeJS.EventEmitter;
+      handleWriteError: (err: unknown, stream: unknown) => void;
+    };
+    expect(internal.currentStream).toBeDefined();
+
+    // First error triggers mkdir retry and re-opens stream (no disable yet).
+    internal.currentStream!.emit('error', new Error('ENOENT transient'));
+    expect(onDisable).not.toHaveBeenCalled();
+
+    // Second error after retry disables permanently and warns once.
+    internal.currentStream!.emit('error', new Error('EACCES permanent'));
+    expect(onDisable).toHaveBeenCalledTimes(1);
+    expect(writer.getCurrentFilePath()).toBe('');
+
+    // Already-disabled and stale-stream errors are no-ops.
+    internal.handleWriteError('ignored', undefined);
+    writer.write('ignored after disable\n');
+    await writer.flush();
+    writer.dispose();
+    expect(onDisable).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables when mkdir retry fails with non-Error reason', async () => {
+    const subDir = path.join(tempDir, 'vanished-dir');
+    const onDisable = vi.fn();
+    const writer = new DailyFileLogWriter({
+      service: 'api',
+      logDir: subDir,
+      onDisable,
+      now: () => new Date('2026-12-20T12:00:00.000Z'),
+    });
+
+    const internal = writer as unknown as {
+      currentStream?: NodeJS.EventEmitter & { emit: (ev: string, arg?: unknown) => boolean };
+      handleWriteError: (err: unknown, stream: unknown) => void;
+    };
+
+    // Wait for stream open branch to execute, then replace directory with a file so retry mkdir fails.
+    writer.write('before-fail\n');
+    await writer.flush();
+
+    const stale = internal.currentStream!;
+    // Trigger stale stream check via a different stream reference.
+    internal.handleWriteError('stale', {} as unknown);
+
+    rmSync(subDir, { recursive: true, force: true });
+    writeFileSync(subDir, 'blocking file', 'utf8');
+    stale.emit('error', 'boom');
+
+    expect(onDisable).toHaveBeenCalledTimes(1);
+    expect(writer.getCurrentFilePath()).toBe('');
+    writer.dispose();
+  });
+
+  it('emits disable warning to original stderr when attachDailyFileLogging cannot create logDir', () => {
+    const blockingFile = path.join(tempDir, 'not-a-dir');
+    writeFileSync(blockingFile, 'x', 'utf8');
+
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const handle = attachDailyFileLogging('api', { logDir: blockingFile });
+    try {
+      expect(stderrSpy).toHaveBeenCalledTimes(1);
+      expect(String(stderrSpy.mock.calls[0]?.[0])).toContain('Disabled file logging');
+    } finally {
+      handle.dispose();
+      stderrSpy.mockRestore();
+    }
+  });
+});

@@ -236,7 +236,9 @@
       "tradeFees": "Fees de trade (compra + venda)",
       "onChainWithdraw": "Saque on-chain ({{network}})",
       "finalNetProfit": "Lucro líquido:",
-      "offlineWarning": "Estimativa offline — confirme no livro de ofertas antes de executar."
+      "offlineWarning": "Estimativa offline — confirme no livro de ofertas antes de executar.",
+      "expired": "Oportunidade encerrada",
+      "expiredWarning": "Esta oportunidade já expirou no mercado. Volte ao painel para oportunidades ativas."
     },
     "notFound": "Oportunidade não encontrada ou expirada.",
     "infeasibleReasons": {

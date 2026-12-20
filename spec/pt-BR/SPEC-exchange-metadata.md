@@ -2,7 +2,7 @@
 
 Module ID: `exchange-metadata`
 Capability Map: [capability-map.md](./capability-map.md)
-Intent: [spot-arbitrage-platform.md](../docs/intent/spot-arbitrage-platform.md)
+Intent: [spot-arbitrage-platform.md](../../docs/pt-BR/intent/spot-arbitrage-platform.md)
 Depends on: [SPEC-foundation.md](./SPEC-foundation.md)
 
 ## Objective
@@ -16,7 +16,7 @@ Construir o worker standalone `apps/metadata` responsável por manter atualizado
 ## Tech Stack
 
 - **Runtime:** Node.js 22 LTS + TypeScript 5.6+
-- **Coleta:** `ccxt` 4.x (`fetchCurrencies`, `fetchTradingFees`) + `undici` (AwesomeAPI / FX)
+- **Coleta:** `ccxt` 4.x (`fetchCurrencies`, `fetchTradingFees`) + `undici` (Binance / AwesomeAPI FX)
 - **Persistência & Cache:** PostgreSQL 16 (Prisma `@arb/database`) + Redis 7 (`ioredis`)
 - **Contratos:** `@arb/domain`, `@arb/contracts`, `@arb/config`
 - **Testes:** Vitest 2.x
@@ -53,7 +53,7 @@ apps/metadata/src/
 │   │   ├── ccxt-metadata.adapter.ts       # Usa chaves read-only do .env quando presentes
 │   │   └── conservative-fallback.table.ts # Fallback explícito (estimated: true)
 │   ├── fx/
-│   │   └── awesomeapi-fx.adapter.ts       # Primária AwesomeAPI + fallback Binance USDT-BRL
+│   │   └── awesomeapi-fx.adapter.ts       # Binance USDTBRL primária + fallback AwesomeAPI USD-BRL
 │   ├── persistence/
 │   │   └── prisma-metadata.repository.ts
 │   └── redis/
@@ -74,11 +74,11 @@ apps/metadata/src/
    - Mapeia apelidos heterogêneos para códigos canônicos (`ERC20`, `TRC20`, `BEP20`, `SOL`, `ARBITRUM`, `OPTIMISM`, `POLYGON`, `BASE`, `AVAXC`, `TON`, `BTC`, `LTC`, etc.).
    - Preserva `confirmations` aproximadas quando fornecidas pela exchange.
 4. **Cotação `USDT/BRL`:**
-   - Atualiza a cada **60s** via AwesomeAPI (com fallback para ticker `USDT-BRL` no cache da Binance) e grava em `arb:cache:fx:usdt-brl`.
+   - Atualiza a cada **60s** via **Binance `USDTBRL` primária** (com **fallback AwesomeAPI `USD-BRL`**) e grava em `arb:cache:fx:usdt-brl`.
 
 ## Data Model (Prisma)
 
-- **`ExchangeCoinMetadata`**: `id`, `exchange`, `coin` (ex.: `ENS`, `BTC`), `takerFeeRate`, `networks` (JSON tipado: `[{ network, rawNetwork, depositEnabled, withdrawEnabled, withdrawFee, minWithdraw, confirmations }]`), `estimated` (`boolean`), `updatedAt`. Índice único `(exchange, coin)`.
+- **`ExchangeCoinMetadata`**: `id`, `exchange`, `coin` (ex.: `ENS`, `BTC`), `takerFeeRate`, `networks` (JSON tipado: `[{ network, rawNetwork, depositEnabled, withdrawEnabled, withdrawFee, minWithdraw, confirmations, withdrawFeeEstimated?: boolean }]`), `estimated` (`boolean`), `takerFeeEstimated?: boolean`, `updatedAt`. Índice único `(exchange, coin)`. Para retrocompatibilidade, `estimated` permanece como flag agregada (`true` quando qualquer taxa ou status usa fallback conservador), enquanto os campos opcionais `takerFeeEstimated` e `withdrawFeeEstimated` distinguem a estimativa por campo.
 
 ## Code Style
 

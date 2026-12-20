@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { AppShell } from '../../app/layouts/AppShell.js';
-import { apiClient } from '../../shared/api/client.js';
+import { ApiError, apiClient } from '../../shared/api/client.js';
 import {
   EXCHANGE_LABELS,
   formatPct,
@@ -24,24 +24,28 @@ export function OpportunityDetailPage() {
     data: detail,
     isLoading,
     isError,
+    error,
   } = useQuery({
     queryKey: ['opportunity-detail', id],
     queryFn: () => apiClient.getArbitrageDetail(id),
     enabled: Boolean(id),
-    refetchInterval: 5_000,
+    refetchInterval: (query) =>
+      query.state.error instanceof ApiError && query.state.error.status === 404 ? false : 5_000,
   });
+
+  const isNotFound = error instanceof ApiError && error.status === 404;
 
   const { data: buyBook } = useQuery({
     queryKey: ['orderbook', detail?.buyExchange, detail?.pair],
     queryFn: () => apiClient.getOrderBook(detail!.buyExchange, detail!.pair),
-    enabled: Boolean(detail),
+    enabled: Boolean(detail) && !isError,
     refetchInterval: 10_000,
   });
 
   const { data: sellBook } = useQuery({
     queryKey: ['orderbook', detail?.sellExchange, detail?.pair],
     queryFn: () => apiClient.getOrderBook(detail!.sellExchange, detail!.pair),
-    enabled: Boolean(detail),
+    enabled: Boolean(detail) && !isError,
     refetchInterval: 10_000,
   });
 
@@ -53,7 +57,7 @@ export function OpportunityDetailPage() {
     );
   }
 
-  if (isError || !detail) {
+  if (!detail || (isError && isNotFound)) {
     return (
       <AppShell>
         <div className="space-y-4">
@@ -64,7 +68,10 @@ export function OpportunityDetailPage() {
             <ArrowLeft className="w-3.5 h-3.5" />
             {t('detail.back')}
           </Link>
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-[var(--accent-rose)]">
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-[var(--accent-rose)]"
+          >
             {t('detail.notFound')}
           </div>
         </div>

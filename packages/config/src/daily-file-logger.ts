@@ -1,0 +1,368 @@
+import { createWriteStream, mkdirSync, readdirSync, unlinkSync, type WriteStream } from 'node:fs';
+import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+
+const DEFAULT_RETENTION_DAYS = 14;
+const MS_PER_DAY = 86_400_000;
+const ESC = String.fromCharCode(0x1b);
+const BEL = String.fromCharCode(0x07);
+const OSC_ESCAPE_REGEX = new RegExp(`${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)`, 'g');
+const ANSI_ESCAPE_REGEX = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, 'g');
+const CONTROL_CHAR_REGEX = new RegExp(
+  `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x08)}${String.fromCharCode(0x0b)}${String.fromCharCode(0x0c)}${String.fromCharCode(0x0e)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}]`,
+  'g',
+);
+const BEARER_SECRET_REGEX = /Bearer\s+\S+/gi;
+const URL_CREDENTIALS_REGEX = /:\/\/[^/\s:@]*:[^\s@]+@/g;
+const KV_SECRET_REGEX =
+  /(api[_-]?key|apikey|secret|token|password|passphrase|signature|authorization|cookie)=[^\s&"';}]+/gi;
+const JSON_SECRET_REGEX =
+  /("(?:api[_-]?key|apikey|secret|token|password|passphrase|signature|authorization|cookie)"\s*:\s*")([^"]+)(")/gi;
+const HEADER_SECRET_REGEX = /(\b(?:authorization|cookie)\s*:\s*)([^\r\n,;}]+)/gi;
+
+export function stripAnsi(text: string): string {
+  return text
+    .replace(OSC_ESCAPE_REGEX, '')
+    .replace(ANSI_ESCAPE_REGEX, '')
+    .replace(CONTROL_CHAR_REGEX, '');
+}
+
+export function redactSecrets(text: string): string {
+  return text
+    .replace(BEARER_SECRET_REGEX, 'Bearer [REDACTED]')
+    .replace(URL_CREDENTIALS_REGEX, '://[REDACTED]@')
+    .replace(JSON_SECRET_REGEX, '$1[REDACTED]$3')
+    .replace(HEADER_SECRET_REGEX, '$1[REDACTED]')
+    .replace(KV_SECRET_REGEX, '$1=[REDACTED]');
+}
+
+function formatUtcDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function normalizeRetentionDays(value: string | number | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const parsed = typeof value === 'string' ? Number(value.trim()) : value;
+  if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
+  return Math.floor(parsed);
+}
+
+function parseRetentionDays(raw: string | undefined): number | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  return normalizeRetentionDays(raw);
+}
+
+export interface DailyFileLogWriterOptions {
+  service: string;
+  logDir: string;
+  retentionDays?: number;
+  now?: () => Date;
+  onDisable?: (message: string) => void;
+}
+
+export class DailyFileLogWriter {
+  private readonly service: string;
+  private readonly logDir: string;
+  private readonly retentionDays: number;
+  private readonly now: () => Date;
+  private readonly filePattern: RegExp;
+  private readonly onDisable?: (message: string) => void;
+  private currentDate = '';
+  private currentFilePath = '';
+  private currentStream: WriteStream | undefined;
+  private disabled = false;
+  private warned = false;
+  private retriedMkdir = false;
+
+  constructor(options: DailyFileLogWriterOptions) {
+    this.service = options.service;
+    this.logDir = options.logDir;
+    this.retentionDays = normalizeRetentionDays(options.retentionDays) ?? DEFAULT_RETENTION_DAYS;
+    this.now = options.now ?? (() => new Date());
+    this.onDisable = options.onDisable;
+    this.filePattern = new RegExp(`^${escapeRegex(this.service)}-(\\d{4}-\\d{2}-\\d{2})\\.log$`);
+
+    try {
+      mkdirSync(this.logDir, { recursive: true, mode: 0o700 });
+    } catch (err) {
+      this.disable(err);
+      return;
+    }
+
+    this.rotateIfNeeded(this.now());
+  }
+
+  getCurrentFilePath(): string {
+    return this.currentFilePath;
+  }
+
+  write(chunk: string | Uint8Array): void {
+    if (this.disabled) return;
+
+    const raw = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+    const cleaned = redactSecrets(stripAnsi(raw));
+    if (!cleaned) return;
+
+    try {
+      this.rotateIfNeeded(this.now());
+      if (this.disabled) return;
+
+      const stream = this.ensureStream();
+      if (!stream || this.disabled) return;
+
+      stream.write(cleaned, 'utf8');
+    } catch (err) {
+      this.handleWriteError(err, this.currentStream);
+    }
+  }
+
+  async flush(): Promise<void> {
+    const stream = this.currentStream;
+    if (!stream || stream.destroyed || stream.writableEnded) return;
+
+    await new Promise<void>((resolve) => {
+      const cleanup = () => {
+        stream.off('error', onDone);
+        stream.off('close', onDone);
+      };
+      const onDone = () => {
+        cleanup();
+        resolve();
+      };
+      stream.once('error', onDone);
+      stream.once('close', onDone);
+      try {
+        stream.write('', () => {
+          cleanup();
+          resolve();
+        });
+      } catch {
+        cleanup();
+        resolve();
+      }
+    });
+  }
+
+  dispose(): void {
+    const stream = this.currentStream;
+    this.currentStream = undefined;
+    if (stream && !stream.destroyed && !stream.writableEnded) {
+      try {
+        stream.end();
+      } catch {
+        // Ignore close errors so shutdown never crashes.
+      }
+    }
+  }
+
+  private ensureStream(): WriteStream | undefined {
+    if (this.disabled || !this.currentFilePath) return undefined;
+    if (this.currentStream && !this.currentStream.destroyed && !this.currentStream.writableEnded) {
+      return this.currentStream;
+    }
+
+    const stream = createWriteStream(this.currentFilePath, { flags: 'a', mode: 0o600 });
+    stream.on('open', () => {
+      if (stream === this.currentStream) {
+        this.retriedMkdir = false;
+      }
+    });
+    stream.on('error', (err) => {
+      this.handleWriteError(err, stream);
+    });
+    this.currentStream = stream;
+    return stream;
+  }
+
+  private handleWriteError(err: unknown, failedStream: WriteStream | undefined): void {
+    if (this.disabled) return;
+    if (failedStream && failedStream !== this.currentStream) return;
+
+    if (this.currentStream) {
+      const stale = this.currentStream;
+      this.currentStream = undefined;
+      try {
+        stale.destroy();
+      } catch {
+        // Ignore destroy errors.
+      }
+    }
+
+    if (!this.retriedMkdir) {
+      this.retriedMkdir = true;
+      try {
+        mkdirSync(this.logDir, { recursive: true, mode: 0o700 });
+        this.ensureStream();
+        return;
+      } catch (retryErr) {
+        this.disable(retryErr);
+        return;
+      }
+    }
+
+    this.disable(err);
+  }
+
+  private disable(err: unknown): void {
+    this.disabled = true;
+    this.currentFilePath = '';
+    if (this.currentStream) {
+      const stale = this.currentStream;
+      this.currentStream = undefined;
+      try {
+        stale.destroy();
+      } catch {
+        // Ignore destroy errors.
+      }
+    }
+
+    if (!this.warned) {
+      this.warned = true;
+      const reason = err instanceof Error ? err.message : String(err);
+      const warning = `[daily-file-logger] Disabled file logging for "${this.service}" in "${this.logDir}": ${reason}\n`;
+      this.onDisable?.(warning);
+    }
+  }
+
+  private rotateIfNeeded(nowDate: Date): void {
+    const dateStr = formatUtcDate(nowDate);
+    if (dateStr === this.currentDate && this.currentFilePath) return;
+
+    if (this.currentStream) {
+      const previous = this.currentStream;
+      this.currentStream = undefined;
+      try {
+        previous.end();
+      } catch {
+        // Ignore rollover close errors.
+      }
+    }
+
+    this.currentDate = dateStr;
+    this.currentFilePath = path.join(this.logDir, `${this.service}-${dateStr}.log`);
+    this.pruneOldLogs(dateStr);
+    try {
+      this.ensureStream();
+    } catch (err) {
+      this.handleWriteError(err, undefined);
+    }
+  }
+
+  private pruneOldLogs(todayUtc: string): void {
+    const todayMs = Date.parse(`${todayUtc}T00:00:00.000Z`);
+    const cutoffMs = todayMs - this.retentionDays * MS_PER_DAY;
+
+    let entries: string[];
+    try {
+      entries = readdirSync(this.logDir);
+    } catch {
+      return;
+    }
+
+    for (const entry of entries) {
+      const match = this.filePattern.exec(entry);
+      if (!match) continue;
+
+      const datePart = match[1]!;
+      const fileDateMs = Date.parse(`${datePart}T00:00:00.000Z`);
+      if (!Number.isFinite(fileDateMs) || formatUtcDate(new Date(fileDateMs)) !== datePart) {
+        continue;
+      }
+      if (fileDateMs >= cutoffMs) continue;
+
+      try {
+        unlinkSync(path.join(this.logDir, entry));
+      } catch {
+        // Ignore pruning errors so logging never crashes the service.
+      }
+    }
+  }
+}
+
+export interface AttachDailyFileLoggingOptions {
+  logDir?: string;
+  retentionDays?: number;
+  now?: () => Date;
+}
+
+export interface DailyFileLoggingHandle {
+  dispose: () => void;
+  flush?: () => Promise<void>;
+}
+
+export function attachDailyFileLogging(
+  service: string,
+  options?: AttachDailyFileLoggingOptions,
+): DailyFileLoggingHandle {
+  const logDir = (options?.logDir ?? process.env.LOG_DIR ?? '').trim();
+  if (!logDir) {
+    return {
+      dispose: () => {},
+      flush: async () => {},
+    };
+  }
+
+  const origStdoutWrite = process.stdout.write;
+  const origStderrWrite = process.stderr.write;
+
+  const retentionDays =
+    options?.retentionDays ?? parseRetentionDays(process.env.LOG_RETENTION_DAYS);
+  const writer = new DailyFileLogWriter({
+    service,
+    logDir,
+    retentionDays,
+    now: options?.now,
+    onDisable: (message) => {
+      try {
+        (origStderrWrite as (...args: unknown[]) => boolean).call(process.stderr, message);
+      } catch {
+        // Never throw from logger disable warning.
+      }
+    },
+  });
+
+  const stdoutDecoder = new StringDecoder('utf8');
+  const stderrDecoder = new StringDecoder('utf8');
+
+  const safeWrite = (text: string): void => {
+    if (!text) return;
+    writer.write(text);
+  };
+
+  const wrapWrite = (
+    stream: NodeJS.WriteStream,
+    original: NodeJS.WriteStream['write'],
+    decoder: StringDecoder,
+  ): NodeJS.WriteStream['write'] => {
+    return ((chunk: string | Uint8Array, ...rest: unknown[]): boolean => {
+      try {
+        const decoded = typeof chunk === 'string' ? chunk : decoder.write(Buffer.from(chunk));
+        safeWrite(decoded);
+      } catch {
+        // Never throw from stdout/stderr mirror.
+      }
+      return (original as (...args: unknown[]) => boolean).apply(stream, [chunk, ...rest]);
+    }) as NodeJS.WriteStream['write'];
+  };
+
+  process.stdout.write = wrapWrite(process.stdout, origStdoutWrite, stdoutDecoder);
+  process.stderr.write = wrapWrite(process.stderr, origStderrWrite, stderrDecoder);
+
+  let disposed = false;
+  return {
+    flush: () => writer.flush(),
+    dispose: () => {
+      if (disposed) return;
+      disposed = true;
+      safeWrite(stdoutDecoder.end());
+      safeWrite(stderrDecoder.end());
+      writer.dispose();
+      process.stdout.write = origStdoutWrite;
+      process.stderr.write = origStderrWrite;
+    },
+  };
+}

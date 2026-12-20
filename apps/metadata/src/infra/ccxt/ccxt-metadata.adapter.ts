@@ -189,6 +189,10 @@ function isValidFee(fee: unknown): fee is number {
   return typeof fee === 'number' && Number.isFinite(fee) && fee >= 0;
 }
 
+function isWithdrawFeeEstimated(withdrawEnabled: boolean, hasFee: boolean): boolean {
+  return withdrawEnabled && !hasFee;
+}
+
 function extractFlatWithdrawFee(entry?: {
   fee?: number;
   percentage?: boolean;
@@ -456,6 +460,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
         coin,
         takerFeeRate,
         estimated: takerFeeEstimated || hasMissingWithdrawFee,
+        takerFeeEstimated,
         networks,
         updatedAtMs,
       });
@@ -515,7 +520,8 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           extractFlatWithdrawFee(dwEntry?.withdraw) ??
           (isValidFee(currency.fee) ? currency.fee : undefined);
         const hasFee = resolvedFee !== undefined;
-        if (withdrawEnabled && !hasFee) {
+        const withdrawFeeEstimated = isWithdrawFeeEstimated(withdrawEnabled, hasFee);
+        if (withdrawFeeEstimated) {
           hasMissingWithdrawFee = true;
         }
         const withdrawFee = hasFee ? resolvedFee : 0;
@@ -535,6 +541,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           withdrawFee,
           minWithdraw,
           confirmations: extractConfirmations(net.info),
+          withdrawFeeEstimated,
         });
       }
       return { networks: mapped, hasMissingWithdrawFee };
@@ -553,6 +560,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
       extractFlatWithdrawFee(dwEntry?.withdraw) ??
       (isValidFee(currency.fee) ? currency.fee : undefined);
     const hasFee = resolvedFee !== undefined;
+    const withdrawFeeEstimated = isWithdrawFeeEstimated(withdrawEnabled, hasFee);
 
     return {
       networks: [
@@ -569,9 +577,10 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
               ? currency.limits.withdraw.min
               : 0,
           confirmations: null,
+          withdrawFeeEstimated,
         },
       ],
-      hasMissingWithdrawFee: withdrawEnabled && !hasFee,
+      hasMissingWithdrawFee: withdrawFeeEstimated,
     };
   }
 }

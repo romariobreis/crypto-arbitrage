@@ -85,6 +85,7 @@ describe('CcxtMetadataAdapter', () => {
     const usdt = snapshots[0];
     expect(usdt?.coin).toBe('USDT');
     expect(usdt?.estimated).toBe(false);
+    expect(usdt?.takerFeeEstimated).toBe(false);
     expect(usdt?.takerFeeRate).toBe(0.001);
     expect(usdt?.networks).toEqual([
       {
@@ -95,6 +96,7 @@ describe('CcxtMetadataAdapter', () => {
         withdrawFee: 1,
         minWithdraw: 10,
         confirmations: 20,
+        withdrawFeeEstimated: false,
       },
       {
         network: 'ERC20',
@@ -104,6 +106,7 @@ describe('CcxtMetadataAdapter', () => {
         withdrawFee: 4.5,
         minWithdraw: 20,
         confirmations: 12,
+        withdrawFeeEstimated: false,
       },
     ]);
   });
@@ -190,7 +193,9 @@ describe('CcxtMetadataAdapter', () => {
 
     const missingFeeSnapshots = await adapterMissingFee.fetchExchangeMetadata('binance');
     expect(missingFeeSnapshots[0]?.takerFeeRate).toBe(0.001);
+    expect(missingFeeSnapshots[0]?.takerFeeEstimated).toBe(false);
     expect(missingFeeSnapshots[0]?.networks[0]?.withdrawFee).toBe(0);
+    expect(missingFeeSnapshots[0]?.networks[0]?.withdrawFeeEstimated).toBe(true);
     expect(missingFeeSnapshots[0]?.estimated).toBe(true);
   });
 
@@ -1173,6 +1178,110 @@ describe('CcxtMetadataAdapter', () => {
     expect(sanitized).not.toContain('myKey123');
     expect(sanitized).not.toContain('tok987');
     expect(sanitized).not.toContain('super-secret-val');
+  });
+
+  it('sets takerFeeEstimated: true when trading fee fetch is unavailable', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      {},
+      () => ({
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              TRX: {
+                id: 'TRX',
+                network: 'TRX',
+                active: true,
+                deposit: true,
+                withdraw: true,
+                fee: 1,
+              },
+            },
+          },
+        })),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('binance');
+
+    expect(snapshots[0]?.takerFeeEstimated).toBe(true);
+    expect(snapshots[0]?.networks[0]?.withdrawFeeEstimated).toBe(false);
+    expect(snapshots[0]?.estimated).toBe(true);
+  });
+
+  it('sets withdrawFeeEstimated: false for withdraw-disabled network without fee', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          USDT: {
+            code: 'USDT',
+            active: true,
+            networks: {
+              OLD: {
+                id: 'OLD',
+                network: 'OLD',
+                active: true,
+                deposit: true,
+                withdraw: false,
+              },
+            },
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({ 'BTC/USDT': { taker: 0.001 } })),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('binance');
+
+    expect(snapshots[0]?.takerFeeEstimated).toBe(false);
+    expect(snapshots[0]?.networks[0]?.withdrawFeeEstimated).toBe(false);
+    expect(snapshots[0]?.estimated).toBe(false);
+  });
+
+  it('sets withdrawFeeEstimated accurately on single-network fallback', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BINANCE_API_KEY: 'k', BINANCE_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true },
+        fetchCurrencies: vi.fn(async () => ({
+          SOL: {
+            code: 'SOL',
+            active: true,
+            deposit: true,
+            withdraw: true,
+          },
+          ADA: {
+            code: 'ADA',
+            active: true,
+            deposit: true,
+            withdraw: true,
+            fee: 0.8,
+          },
+        })),
+        fetchTradingFees: vi.fn(async () => ({ 'BTC/USDT': { taker: 0.001 } })),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('binance');
+    const sol = snapshots.find((s) => s.coin === 'SOL');
+    const ada = snapshots.find((s) => s.coin === 'ADA');
+
+    expect(sol?.networks[0]?.withdrawFeeEstimated).toBe(true);
+    expect(sol?.estimated).toBe(true);
+    expect(ada?.networks[0]?.withdrawFeeEstimated).toBe(false);
+    expect(ada?.estimated).toBe(false);
   });
 });
 

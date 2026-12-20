@@ -39,7 +39,7 @@ Unlike generic spread scanners that only show naive top-of-book gross spreads, t
 
 ## Evidence on Hand
 
-- Product intent and module specifications: `docs/intent/spot-arbitrage-platform.md`, `spec/SPEC-web-dashboard.md`, `spec/SPEC-api-gateway.md`.
+- Product intent and module specifications: `docs/pt-BR/intent/spot-arbitrage-platform.md`, `spec/pt-BR/SPEC-web-dashboard.md`, `spec/pt-BR/SPEC-api-gateway.md` (English equivalents under `docs/en/` and `spec/en/`).
 - Working implementation in `apps/web` backed by `apps/api`, `apps/ingestion`, `apps/metadata`, and `apps/arbitrage-engine`.
 - Two reference UI screenshots captured in the project's planning artifacts (Dashboard 10×10 matrix + Opportunity Detail view).
 - No marketing testimonials, external customer metrics, or pricing tiers exist in V1; future work must not fabricate them.

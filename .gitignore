@@ -10,4 +10,7 @@ coverage
 playwright-report
 test-results
 *.log
+/logs/
+/infra/logs/
+logs.txt
 .DS_Store

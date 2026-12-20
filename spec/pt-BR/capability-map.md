@@ -1,7 +1,7 @@
 # Capability Map: Spot × Spot Crypto Arbitrage Platform
 
 Status: approved
-Intent: [spot-arbitrage-platform.md](../docs/intent/spot-arbitrage-platform.md)
+Intent: [spot-arbitrage-platform.md](../../docs/pt-BR/intent/spot-arbitrage-platform.md)
 
 | Module ID | Responsabilidade | Depende de | Spec |
 |---|---|---|---|

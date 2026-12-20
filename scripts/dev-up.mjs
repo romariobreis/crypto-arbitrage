@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +65,34 @@ const COLORS = {
   web: '\x1b[34m',
   reset: '\x1b[0m',
 };
+
+const DEV_LOG_DIR = path.join(ROOT_DIR, 'logs');
+const ANSI_ESCAPE_REGEX = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-?]*[ -/]*[@-~]`, 'g');
+let devLogDate = '';
+let devLogDisabled = false;
+
+function writeDevLog(text) {
+  if (devLogDisabled) return;
+  const cleaned = text.replace(ANSI_ESCAPE_REGEX, '');
+  if (!cleaned) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const filePath = path.join(DEV_LOG_DIR, `dev-${today}.log`);
+  try {
+    if (today !== devLogDate) {
+      mkdirSync(DEV_LOG_DIR, { recursive: true, mode: 0o700 });
+      devLogDate = today;
+    }
+    appendFileSync(filePath, cleaned, { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    try {
+      mkdirSync(DEV_LOG_DIR, { recursive: true, mode: 0o700 });
+      devLogDate = today;
+      appendFileSync(filePath, cleaned, { encoding: 'utf8', mode: 0o600 });
+    } catch {
+      devLogDisabled = true;
+    }
+  }
+}
 
 function runStep(label, command, commandArgs) {
   console.log(`\n==> ${label}`);
@@ -165,8 +193,14 @@ function startService(name, command, commandArgs) {
     });
   };
 
-  pipeLines(child.stdout, (line) => process.stdout.write(line));
-  pipeLines(child.stderr, (line) => process.stderr.write(line));
+  pipeLines(child.stdout, (line) => {
+    writeDevLog(line);
+    process.stdout.write(line);
+  });
+  pipeLines(child.stderr, (line) => {
+    writeDevLog(line);
+    process.stderr.write(line);
+  });
 
   child.on('exit', (code) => {
     if (!shuttingDown && code !== 0) {

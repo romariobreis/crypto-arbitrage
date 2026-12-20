@@ -1,6 +1,6 @@
 import { Redis } from 'ioredis';
 import { z } from 'zod';
-import { loadEnv } from '@arb/config';
+import { attachDailyFileLogging, loadEnv } from '@arb/config';
 import { createPrismaClient } from '@arb/database';
 import { type Clock, type Logger } from '@arb/domain';
 import {
@@ -60,6 +60,7 @@ function createConsoleLogger(): Logger {
 }
 
 async function main(): Promise<void> {
+  const logHandle = attachDailyFileLogging('metadata');
   const env = loadEnv(MetadataEnvSchema);
   const logger = createConsoleLogger();
   const clock: Clock = {
@@ -139,6 +140,7 @@ async function main(): Promise<void> {
     clearInterval(metadataTimer);
     clearInterval(fxTimer);
     await Promise.allSettled([redis.quit(), prisma.$disconnect()]);
+    logHandle.dispose();
     process.exit(0);
   };
 

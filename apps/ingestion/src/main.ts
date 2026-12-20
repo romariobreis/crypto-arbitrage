@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Redis } from 'ioredis';
-import { loadEnv } from '@arb/config';
+import { attachDailyFileLogging, loadEnv } from '@arb/config';
 import { REDIS_KEYS } from '@arb/contracts';
 import { EXCHANGE_IDS, type Logger } from '@arb/domain';
 import {
@@ -132,6 +132,7 @@ export async function seedMockRedisState(redis: Redis): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
+  const logHandle = attachDailyFileLogging('ingestion');
   const env = loadEnv(IngestionEnvSchema);
   assertIngestionModeAllowed(env.INGESTION_MODE);
   const publisher = new RedisTickPublisherAdapter(env.REDIS_URL);
@@ -211,6 +212,7 @@ async function bootstrap(): Promise<void> {
         });
       }
     }
+    logHandle.dispose();
     process.exit(0);
   };
 

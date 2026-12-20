@@ -1,15 +1,15 @@
 # Implementation Plan: Spot × Spot Crypto Arbitrage Platform (V1)
 
 **Source Specs:**
-- [capability-map.md](../spec/capability-map.md)
-- [SPEC-foundation.md](../spec/SPEC-foundation.md)
-- [SPEC-identity.md](../spec/SPEC-identity.md)
-- [SPEC-market-ingestion.md](../spec/SPEC-market-ingestion.md)
-- [SPEC-exchange-metadata.md](../spec/SPEC-exchange-metadata.md)
-- [SPEC-arbitrage-engine.md](../spec/SPEC-arbitrage-engine.md)
-- [SPEC-api-gateway.md](../spec/SPEC-api-gateway.md)
-- [SPEC-web-dashboard.md](../spec/SPEC-web-dashboard.md)
-- [SPEC-delivery-ci.md](../spec/SPEC-delivery-ci.md)
+- [capability-map.md](../../spec/pt-BR/capability-map.md)
+- [SPEC-foundation.md](../../spec/pt-BR/SPEC-foundation.md)
+- [SPEC-identity.md](../../spec/pt-BR/SPEC-identity.md)
+- [SPEC-market-ingestion.md](../../spec/pt-BR/SPEC-market-ingestion.md)
+- [SPEC-exchange-metadata.md](../../spec/pt-BR/SPEC-exchange-metadata.md)
+- [SPEC-arbitrage-engine.md](../../spec/pt-BR/SPEC-arbitrage-engine.md)
+- [SPEC-api-gateway.md](../../spec/pt-BR/SPEC-api-gateway.md)
+- [SPEC-web-dashboard.md](../../spec/pt-BR/SPEC-web-dashboard.md)
+- [SPEC-delivery-ci.md](../../spec/pt-BR/SPEC-delivery-ci.md)
 
 ## Overview
 
