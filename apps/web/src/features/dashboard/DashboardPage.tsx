@@ -253,11 +253,20 @@ export function DashboardPage() {
   const handleToggleFavorite = useCallback(
     (opportunityId: string) => {
       const key = opportunityId.toUpperCase();
-      const current = favoritePairsRef.current;
+      const current = favoritePairsRef.current.filter((entry) => entry.includes(':'));
       const exists = current.some((entry) => entry.toUpperCase() === key);
-      const next = exists
-        ? current.filter((entry) => entry.toUpperCase() !== key)
-        : [...current, opportunityId];
+      const next: string[] = [];
+      const seen = new Set<string>();
+      for (const entry of current) {
+        const entryKey = entry.toUpperCase();
+        if (exists && entryKey === key) continue;
+        if (seen.has(entryKey)) continue;
+        seen.add(entryKey);
+        next.push(entry);
+      }
+      if (!exists && !seen.has(key)) {
+        next.push(opportunityId);
+      }
       favoritePairsRef.current = next;
       setFavoritePairs(next);
       void savePreferences({ favoritePairs: next });

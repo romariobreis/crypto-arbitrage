@@ -388,7 +388,7 @@ describe('ExchangeIngestionOrchestrator', () => {
     await orchestrator.stop();
   });
 
-  it('logs non-empty error details when volume refresh rejects with empty message, cause, or AggregateError', async () => {
+  it('logs sanitized error details for AggregateError, ETIMEDOUT cause, URL/secret redaction, cyclic cause, and truncation', async () => {
     const { clock } = createFakeClock(1_000);
     const logger = {
       debug: vi.fn(),
@@ -405,12 +405,18 @@ describe('ExchangeIngestionOrchestrator', () => {
       updateVolumeCache: () => {},
     };
 
+    let resolveInitialFetch!: () => void;
+    const initialFetchCalled = new Promise<void>((resolve) => {
+      resolveInitialFetch = resolve;
+    });
+
     let call = 0;
     const directFallback: RestFallbackPort = {
       exchange: 'okx',
       fetchAllTickers: async () => {
         call += 1;
         if (call === 1) {
+          resolveInitialFetch();
           throw new AggregateError(
             [
               Object.assign(new Error(''), { code: 'ECONNREFUSED' }),
@@ -419,9 +425,20 @@ describe('ExchangeIngestionOrchestrator', () => {
             '',
           );
         }
-        throw new Error('', {
-          cause: Object.assign(new Error('timeout awaiting headers'), { code: 'ETIMEDOUT' }),
-        });
+        if (call === 2) {
+          throw new Error(
+            'GET https://api.okx.com/api/v5/market/tickers?secret=topsecret123 failed',
+            {
+              cause: Object.assign(new Error('timeout awaiting headers'), { code: 'ETIMEDOUT' }),
+            },
+          );
+        }
+        if (call === 3) {
+          const cyclic = new Error('cyclic failure') as Error & { cause?: unknown };
+          cyclic.cause = cyclic;
+          throw cyclic;
+        }
+        throw new Error(`long failure ${'x'.repeat(300)}`);
       },
     };
 
@@ -438,17 +455,35 @@ describe('ExchangeIngestionOrchestrator', () => {
     });
 
     await orchestrator.start();
-    // Initial background refreshAllVolumes() handles call === 1
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    await orchestrator.refreshAllVolumes();
+    // Deterministically wait for the initial background refreshAllVolumes() call to complete
+    await initialFetchCalled;
+    await Promise.resolve();
+    await Promise.resolve();
+    await orchestrator.refreshAllVolumes(); // call 2: ETIMEDOUT + URL/secret
+    await orchestrator.refreshAllVolumes(); // call 3: cyclic cause
+    await orchestrator.refreshAllVolumes(); // call 4: long message truncation
     await orchestrator.stop();
 
     const volumeDebugCalls = logger.debug.mock.calls.filter(
       (c) => c[0] === 'Volume refresh failed',
     );
-    expect(volumeDebugCalls).toHaveLength(2);
+    expect(volumeDebugCalls).toHaveLength(4);
     expect(volumeDebugCalls[0]?.[1]?.error).toContain('ECONNREFUSED');
     expect(volumeDebugCalls[0]?.[1]?.error).toContain('network unreachable');
-    expect(volumeDebugCalls[1]?.[1]?.error).toContain('timeout awaiting headers');
+
+    const timeoutMsg = String(volumeDebugCalls[1]?.[1]?.error);
+    expect(timeoutMsg).toContain('ETIMEDOUT');
+    expect(timeoutMsg).toContain('timeout awaiting headers');
+    expect(timeoutMsg).toContain('[url]');
+    expect(timeoutMsg).not.toContain('https://');
+    expect(timeoutMsg).not.toContain('topsecret123');
+
+    const cyclicMsg = String(volumeDebugCalls[2]?.[1]?.error);
+    expect(cyclicMsg).toContain('cyclic failure');
+    expect(cyclicMsg).toContain('[circular]');
+
+    const longMsg = String(volumeDebugCalls[3]?.[1]?.error);
+    expect(longMsg.length).toBeLessThanOrEqual(200);
+    expect(longMsg.endsWith('...')).toBe(true);
   });
 });

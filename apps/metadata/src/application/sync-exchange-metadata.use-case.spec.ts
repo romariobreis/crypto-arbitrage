@@ -375,19 +375,47 @@ describe('SyncExchangeMetadataUseCase', () => {
     );
   });
 
-  it('uses default maxConcurrency <= 2 when not specified', async () => {
+  it('uses default maxConcurrency === 2 when not specified using deterministic barriers', async () => {
     const { clock } = createFakeClock(1_000_000);
     const { repository, cache } = createInMemoryStores();
     const fallback: ConservativeFallbackProviderPort = new ConservativeFallbackTable();
 
+    function createDeferred(): { promise: Promise<void>; resolve: () => void } {
+      let resolve!: () => void;
+      const promise = new Promise<void>((res) => {
+        resolve = res;
+      });
+      return { promise, resolve };
+    }
+
+    const batch1 = [createDeferred(), createDeferred()];
+    const batch2 = [createDeferred(), createDeferred()];
+    let calls = 0;
     let active = 0;
     let peakConcurrency = 0;
 
+    let resolveBatch1Ready!: () => void;
+    const batch1Ready = new Promise<void>((resolve) => {
+      resolveBatch1Ready = resolve;
+    });
+    let resolveBatch2Ready!: () => void;
+    const batch2Ready = new Promise<void>((resolve) => {
+      resolveBatch2Ready = resolve;
+    });
+
     const source: ExchangeMetadataSourcePort = {
       fetchExchangeMetadata: vi.fn(async (exchange) => {
+        const index = calls;
+        calls += 1;
         active += 1;
         peakConcurrency = Math.max(peakConcurrency, active);
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (calls === 2) {
+          resolveBatch1Ready();
+        } else if (calls === 4) {
+          resolveBatch2Ready();
+        }
+        const gate = index < 2 ? batch1[index] : batch2[index - 2];
+        await gate?.promise;
         active -= 1;
         return [makeSnapshot(exchange, 'USDT', clock.nowMs())];
       }),
@@ -400,13 +428,28 @@ describe('SyncExchangeMetadataUseCase', () => {
       fallback,
       clock,
       createNoopLogger(),
+      { exchanges: ['binance', 'okx', 'bybit', 'gateio'] },
     );
 
-    const summary = await useCase.execute();
+    const execPromise = useCase.execute();
+    await batch1Ready;
 
-    expect(summary.liveCount).toBe(EXCHANGE_IDS.length);
-    expect(peakConcurrency).toBeLessThanOrEqual(2);
-    expect(peakConcurrency).toBeGreaterThan(0);
+    expect(active).toBe(2);
+    expect(peakConcurrency).toBe(2);
+    expect(calls).toBe(2);
+
+    batch1.forEach((d) => d.resolve());
+    await batch2Ready;
+
+    expect(active).toBe(2);
+    expect(peakConcurrency).toBe(2);
+    expect(calls).toBe(4);
+
+    batch2.forEach((d) => d.resolve());
+    const summary = await execPromise;
+
+    expect(summary.liveCount).toBe(4);
+    expect(peakConcurrency).toBe(2);
   });
 
   it('includes Error.cause details while redacting URLs in sanitizeErrorMessage', async () => {
@@ -490,5 +533,52 @@ describe('SyncExchangeMetadataUseCase', () => {
         reason: 'fallback boom [url]',
       }),
     );
+  });
+
+  it('sanitizes AggregateError with >5 errors and code-only error fallback via @arb/config', async () => {
+    const { clock } = createFakeClock(70_000_000);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+    const logger = createNoopLogger();
+
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => {
+        if (exchange === 'binance') {
+          throw new AggregateError(
+            [
+              new Error('err1 https://api.binance.com/a'),
+              new Error('err2'),
+              new Error('err3'),
+              new Error('err4'),
+              new Error('err5'),
+              new Error('err6'),
+              new Error('err7'),
+            ],
+            'batch failed',
+          );
+        }
+        throw Object.assign(new Error(''), { code: 'ECONNRESET' });
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      logger,
+      { exchanges: ['binance', 'okx'] },
+    );
+
+    const summary = await useCase.execute();
+    const binance = summary.results.find((r) => r.exchange === 'binance');
+    const okx = summary.results.find((r) => r.exchange === 'okx');
+
+    expect(binance?.error).toContain('batch failed');
+    expect(binance?.error).toContain('[url]');
+    expect(binance?.error).not.toContain('https://');
+    expect(binance?.error).toContain('(+2 more)');
+    expect(okx?.error).toBe('[ECONNRESET]');
   });
 });

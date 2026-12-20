@@ -7,6 +7,7 @@ import {
   CcxtMetadataAdapter,
   type CcxtCurrencyEntry,
   type CcxtDepositWithdrawFeeEntry,
+  defaultCcxtFactory,
   readExchangeCredentials,
   sanitizeErrorMessage,
 } from './ccxt-metadata.adapter.js';
@@ -1175,7 +1176,7 @@ describe('CcxtMetadataAdapter', () => {
       ['super-secret-val', undefined, ''],
     );
 
-    expect(sanitized).toBe('GET [url] apiKey=[redacted] Authorization=[redacted] raw=[redacted]');
+    expect(sanitized).toBe('GET [url] apiKey=[REDACTED] Authorization: [REDACTED]');
     expect(sanitized).not.toContain('myKey123');
     expect(sanitized).not.toContain('tok987');
     expect(sanitized).not.toContain('super-secret-val');
@@ -1286,8 +1287,25 @@ describe('CcxtMetadataAdapter', () => {
   });
 
   it('configures CCXT clients for spot markets only via buildCcxtClientConfig', () => {
-    const config = buildCcxtClientConfig({ apiKey: 'k', secret: 's', password: 'p' });
-    expect(config).toMatchObject({
+    const emptyConfig = buildCcxtClientConfig({});
+    expect(emptyConfig).toEqual({
+      enableRateLimit: true,
+      timeout: 12000,
+      options: {
+        defaultType: 'spot',
+        fetchMarkets: { types: ['spot'] },
+      },
+    });
+    expect(emptyConfig).not.toHaveProperty('apiKey');
+    expect(emptyConfig).not.toHaveProperty('secret');
+    expect(emptyConfig).not.toHaveProperty('password');
+
+    const partialConfig = buildCcxtClientConfig({ apiKey: 'only-key' });
+    expect(partialConfig).not.toHaveProperty('apiKey');
+    expect(partialConfig).not.toHaveProperty('secret');
+
+    const fullConfig = buildCcxtClientConfig({ apiKey: 'k', secret: 's', password: 'p' });
+    expect(fullConfig).toMatchObject({
       enableRateLimit: true,
       timeout: 12000,
       apiKey: 'k',
@@ -1298,6 +1316,64 @@ describe('CcxtMetadataAdapter', () => {
         fetchMarkets: { types: ['spot'] },
       },
     });
+  });
+
+  it('wires defaultCcxtFactory for supported exchanges and throws for unsupported ones', () => {
+    const client = defaultCcxtFactory('binance', {});
+    expect(client).toBeDefined();
+    expect(typeof client.fetchCurrencies).toBe('function');
+
+    expect(() => defaultCcxtFactory('invalid_exchange' as never, {})).toThrow(
+      'Unsupported CCXT exchange',
+    );
+  });
+
+  it('sanitizes fetchCurrencies rejection without leaking URLs or secrets', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      {
+        BINANCE_API_KEY: 'top-key-9999',
+        BINANCE_API_SECRET: 'top-secret-8888',
+      },
+      () => ({
+        fetchCurrencies: vi.fn(async () => {
+          throw new Error(
+            'GET https://api.binance.com/sapi/v1/capital/config/getall?signature=top-secret-8888 failed with top-key-9999',
+            { cause: new Error('raw top-secret-8888') },
+          );
+        }),
+      }),
+    );
+
+    let thrown: unknown;
+    try {
+      await adapter.fetchExchangeMetadata('binance');
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    const msg = (thrown as Error).message;
+    expect(msg).toContain('[url]');
+    expect(msg).not.toContain('https://');
+    expect(msg).not.toContain('top-secret-8888');
+    expect(msg).not.toContain('top-key-9999');
+  });
+
+  it('redacts explicit secrets outside URLs in message and cause', () => {
+    const authErr = new Error('auth error secret=my-super-secret', {
+      cause: new Error('raw my-super-secret'),
+    });
+    const authCleaned = sanitizeErrorMessage(authErr, ['my-super-secret']);
+    expect(authCleaned).not.toContain('my-super-secret');
+    expect(authCleaned).toContain('[redacted]');
+
+    const plainErr = new Error('bad key my-super-secret');
+    const plainCleaned = sanitizeErrorMessage(plainErr, ['my-super-secret']);
+    expect(plainCleaned).not.toContain('my-super-secret');
+    expect(plainCleaned).toBe('bad key [redacted]');
   });
 
   it('extracts Error.cause, code, and AggregateError details and redacts secrets in sanitizeErrorMessage', () => {

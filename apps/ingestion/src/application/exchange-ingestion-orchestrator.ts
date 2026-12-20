@@ -1,3 +1,4 @@
+import { sanitizeErrorMessage } from '@arb/config';
 import { type Clock, type ExchangeId, type Logger } from '@arb/domain';
 import { type ExchangeHealth, type NormalizedTickEvent } from '@arb/contracts';
 import {
@@ -413,7 +414,7 @@ export class ExchangeIngestionOrchestrator {
     } catch (err) {
       this.logger.debug('Volume refresh failed', {
         exchange: bundle.exchange,
-        error: formatErrorMessage(err),
+        error: sanitizeErrorMessage(err),
       });
     }
   }
@@ -424,41 +425,4 @@ export class ExchangeIngestionOrchestrator {
       state.restLatenciesMs.shift();
     }
   }
-}
-
-function formatErrorMessage(err: unknown, depth = 0): string {
-  if (depth > 3 || err === null || err === undefined) {
-    return '';
-  }
-  if (!(err instanceof Error)) {
-    return String(err).trim();
-  }
-  const message = err.message.trim();
-  const code =
-    'code' in err && (typeof err.code === 'string' || typeof err.code === 'number')
-      ? String(err.code).trim()
-      : '';
-  const aggregateParts =
-    err instanceof AggregateError
-      ? err.errors.map((inner) => formatErrorMessage(inner, depth + 1)).filter(Boolean)
-      : [];
-  const causeDetail = 'cause' in err ? formatErrorMessage(err.cause, depth + 1) : '';
-
-  const parts: string[] = [];
-  if (message) {
-    parts.push(message);
-  }
-  if (aggregateParts.length > 0) {
-    parts.push(aggregateParts.join('; '));
-  }
-  if (causeDetail && causeDetail !== message) {
-    parts.push(causeDetail);
-  }
-  if (parts.length > 0) {
-    return parts.join(' ');
-  }
-  if (code) {
-    return code;
-  }
-  return err.name || 'UnknownError';
 }

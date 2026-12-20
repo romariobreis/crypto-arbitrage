@@ -13,12 +13,28 @@ const CONTROL_CHAR_REGEX = new RegExp(
   'g',
 );
 const BEARER_SECRET_REGEX = /Bearer\s+\S+/gi;
+const BASIC_SECRET_REGEX = /Basic\s+\S+/gi;
 const URL_CREDENTIALS_REGEX = /:\/\/[^/\s:@]*:[^\s@]+@/g;
-const KV_SECRET_REGEX =
-  /(api[_-]?key|apikey|secret|token|password|passphrase|signature|authorization|cookie)=[^\s&"';}]+/gi;
-const JSON_SECRET_REGEX =
-  /("(?:api[_-]?key|apikey|secret|token|password|passphrase|signature|authorization|cookie)"\s*:\s*")([^"]+)(")/gi;
-const HEADER_SECRET_REGEX = /(\b(?:authorization|cookie)\s*:\s*)([^\r\n,;}]+)/gi;
+const EXCHANGE_AUTH_HEADERS =
+  'ok-access-key|ok-access-sign|ok-access-passphrase|x-bapi-api-key|x-bapi-sign|cb-access-key|cb-access-sign|cb-access-passphrase|kc-api-key|kc-api-sign|kc-api-passphrase|x-mbx-apikey';
+const SECRET_KEYS =
+  'api[_-]?key|apikey|secret|token|password|passphrase|signature|authorization|cookie';
+const JSON_SECRET_REGEX = new RegExp(
+  `("(?:${SECRET_KEYS}|${EXCHANGE_AUTH_HEADERS})"\\s*:\\s*")([^"]+)(")`,
+  'gi',
+);
+const HEADER_SECRET_REGEX = new RegExp(
+  `(\\b(?:authorization|cookie|${EXCHANGE_AUTH_HEADERS})\\s*:\\s*)([^\\r\\n,;}]+)`,
+  'gi',
+);
+const KV_QUOTED_SECRET_REGEX = new RegExp(
+  `((?:${SECRET_KEYS}|${EXCHANGE_AUTH_HEADERS})\\s*[:=]\\s*)(["'])([^"']+)\\2`,
+  'gi',
+);
+const KV_SECRET_REGEX = new RegExp(
+  `((?:${SECRET_KEYS}|${EXCHANGE_AUTH_HEADERS})\\s*[:=]\\s*)(?!["'])[^\\s&"';,}]+`,
+  'gi',
+);
 
 export function stripAnsi(text: string): string {
   return text
@@ -30,10 +46,12 @@ export function stripAnsi(text: string): string {
 export function redactSecrets(text: string): string {
   return text
     .replace(BEARER_SECRET_REGEX, 'Bearer [REDACTED]')
+    .replace(BASIC_SECRET_REGEX, 'Basic [REDACTED]')
     .replace(URL_CREDENTIALS_REGEX, '://[REDACTED]@')
     .replace(JSON_SECRET_REGEX, '$1[REDACTED]$3')
     .replace(HEADER_SECRET_REGEX, '$1[REDACTED]')
-    .replace(KV_SECRET_REGEX, '$1=[REDACTED]');
+    .replace(KV_QUOTED_SECRET_REGEX, '$1$2[REDACTED]$2')
+    .replace(KV_SECRET_REGEX, '$1[REDACTED]');
 }
 
 function formatUtcDate(date: Date): string {

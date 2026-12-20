@@ -356,13 +356,13 @@ describe('Identity Use Cases (unit)', () => {
       const updated = await updatePreferences.execute(session.user.id, {
         theme: 'light',
         disabledRoutes: ['binance:okx'],
-        favoritePairs: ['BTC-USDT'],
+        favoritePairs: ['BTC-USDT:binance:okx', 'ETH-USDT:kraken:mexc'],
       });
 
       expect(updated.theme).toBe('light');
       expect(updated.locale).toBe('pt-BR');
       expect(updated.disabledRoutes).toEqual(['binance:okx']);
-      expect(updated.favoritePairs).toEqual(['BTC-USDT']);
+      expect(updated.favoritePairs).toEqual(['BTC-USDT:binance:okx', 'ETH-USDT:kraken:mexc']);
     });
 
     it('throws UserNotFoundError for unknown user', async () => {

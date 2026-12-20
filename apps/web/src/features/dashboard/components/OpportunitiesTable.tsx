@@ -139,7 +139,11 @@ const OpportunityRow = memo(function OpportunityRow({
       <td className="py-3 pl-4 pr-2">
         <button
           type="button"
-          aria-label={t('dashboard.table.favoritePair', { pair: opp.pair })}
+          aria-label={t('dashboard.table.favoriteOpportunity', {
+            pair: opp.pair,
+            buy: EXCHANGE_LABELS[opp.buyExchange],
+            sell: EXCHANGE_LABELS[opp.sellExchange],
+          })}
           aria-pressed={isFav}
           onClick={(e) => {
             e.stopPropagation();

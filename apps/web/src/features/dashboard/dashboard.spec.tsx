@@ -152,7 +152,7 @@ describe('Dashboard components & SSE stream hook', () => {
             />
             <OpportunitiesTable
               items={items}
-              favoritePairs={['ENS-USDT:okx:gateio']}
+              favoritePairs={['ens-usdt:okx:gateio']}
               newIds={new Set(['ENS-USDT:okx:gateio'])}
               sortBy="netSpreadPct"
               sortDir="desc"
@@ -169,6 +169,13 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
     expect(screen.getByTestId('opportunity-row-BTC-USDT')).toBeInTheDocument();
     expect(screen.getByText('5.2% @ $1k')).toBeInTheDocument();
+
+    const ensFavBtn = screen.getByLabelText('Favoritar ENS-USDT (OKX → Gate.io)');
+    const btcFavBtn = screen.getByLabelText('Favoritar BTC-USDT (Binance → Bybit)');
+    expect(ensFavBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(btcFavBtn).toHaveAttribute('aria-pressed', 'false');
+    await user.click(ensFavBtn);
+    expect(onToggleFavorite).toHaveBeenCalledWith('ENS-USDT:okx:gateio');
 
     // Reset button is always mounted and disabled until a filter is active
     const resetBtn = screen.getByTestId('filter-reset-all');
@@ -434,7 +441,7 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(spreadTh).toHaveAttribute('aria-sort', 'ascending');
 
     // Exercise favorite, onlyFavorites filter, hide row, and restore hidden rows
-    fireEvent.click(screen.getByLabelText('Favoritar ENS-USDT'));
+    fireEvent.click(screen.getByLabelText('Favoritar ENS-USDT (OKX → Gate.io)'));
     fireEvent.click(screen.getByTestId('filter-only-favorites'));
     expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
     expect(screen.queryByTestId('opportunity-row-LOW-USDT')).not.toBeInTheDocument();
@@ -581,11 +588,14 @@ describe('Dashboard components & SSE stream hook', () => {
       (row) => row.getAttribute('data-route') === 'binance:bybit',
     )!;
     const okxGateFavBtn = okxGateRow.querySelector(
-      'button[aria-label="Favoritar ENS-USDT"]',
+      'button[aria-label="Favoritar ENS-USDT (OKX → Gate.io)"]',
     ) as HTMLButtonElement;
     const binanceBybitFavBtn = binanceBybitRow.querySelector(
-      'button[aria-label="Favoritar ENS-USDT"]',
+      'button[aria-label="Favoritar ENS-USDT (Binance → Bybit)"]',
     ) as HTMLButtonElement;
+
+    expect(okxGateFavBtn).not.toBeNull();
+    expect(binanceBybitFavBtn).not.toBeNull();
 
     // Legacy bare-pair entry must not select multiple opportunity rows
     expect(okxGateFavBtn).toHaveAttribute('aria-pressed', 'false');
@@ -597,7 +607,7 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(binanceBybitFavBtn).toHaveAttribute('aria-pressed', 'false');
     await waitFor(() => {
       expect(patchedBodies[0]).toEqual({
-        favoritePairs: ['ENS-USDT', 'ENS-USDT:okx:gateio'],
+        favoritePairs: ['ENS-USDT:okx:gateio'],
       });
     });
 
@@ -607,10 +617,10 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(filteredEnsRows[0]).toHaveAttribute('data-route', 'okx:gateio');
     expect(screen.queryByTestId('opportunity-row-BTC-USDT')).not.toBeInTheDocument();
 
-    // Toggling off removes only the clicked opportunity ID
+    // Toggling off removes only the clicked opportunity ID (legacy bare pair already healed)
     fireEvent.click(okxGateFavBtn);
     await waitFor(() => {
-      expect(patchedBodies[1]).toEqual({ favoritePairs: ['ENS-USDT'] });
+      expect(patchedBodies[1]).toEqual({ favoritePairs: [] });
     });
     expect(screen.queryByTestId('opportunity-row-ENS-USDT')).not.toBeInTheDocument();
   });

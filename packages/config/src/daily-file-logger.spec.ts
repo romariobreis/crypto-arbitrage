@@ -66,6 +66,44 @@ describe('redactSecrets', () => {
     expect(redacted).not.toContain('abc123');
     expect(redacted).not.toContain('xyz987');
   });
+
+  it('redacts Basic auth, quoted KV, colon KV, and exchange auth headers', () => {
+    const input = [
+      'auth failed Basic c2VjcmV0OnBhc3M=',
+      'api_key="my quoted key" secret=\'my single quoted\' token: colonToken123',
+      'ok-access-key: okk1 ok-access-sign: oks1 ok-access-passphrase: okp1',
+      'x-bapi-api-key: bk1 x-bapi-sign: bs1',
+      'cb-access-key: ck1 cb-access-sign: cs1 cb-access-passphrase: cp1',
+      'kc-api-key: kk1 kc-api-sign: ks1 kc-api-passphrase: kp1',
+      'x-mbx-apikey: mbx1',
+    ].join('\n');
+
+    const redacted = redactSecrets(input);
+    expect(redacted).toContain('Basic [REDACTED]');
+    expect(redacted).toContain('api_key="[REDACTED]"');
+    expect(redacted).toContain("secret='[REDACTED]'");
+    expect(redacted).toContain('token: [REDACTED]');
+    for (const secret of [
+      'c2VjcmV0OnBhc3M=',
+      'my quoted key',
+      'my single quoted',
+      'colonToken123',
+      'okk1',
+      'oks1',
+      'okp1',
+      'bk1',
+      'bs1',
+      'ck1',
+      'cs1',
+      'cp1',
+      'kk1',
+      'ks1',
+      'kp1',
+      'mbx1',
+    ]) {
+      expect(redacted).not.toContain(secret);
+    }
+  });
 });
 
 describe('DailyFileLogWriter', () => {
