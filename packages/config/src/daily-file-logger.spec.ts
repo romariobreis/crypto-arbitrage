@@ -488,6 +488,38 @@ describe('redactSecrets', () => {
     expect(
       redactSecrets('https%3A%2F%2Fexample.com%2Fredirect?next=https%3A%2F%2Ftok%40d.com'),
     ).toBe('https%3A%2F%2Fexample.com%2Fredirect?next=https%3A%2F%2F[REDACTED]%40d.com');
+    expect(redactSecrets('https://tok123@example.com:8080/@user')).toBe(
+      'https://[REDACTED]@example.com:8080/@user',
+    );
+    expect(redactSecrets('https://tok123@example.com/@user')).toBe(
+      'https://[REDACTED]@example.com/@user',
+    );
+    expect(redactSecrets('https://tok123@example.com?email=a@b.com')).toBe(
+      'https://[REDACTED]@example.com?email=a@b.com',
+    );
+    expect(redactSecrets('https%3A%2F%2Ftok123%40example.com%3A8080%2F%40user')).toBe(
+      'https%3A%2F%2F[REDACTED]%40example.com%3A8080%2F%40user',
+    );
+    expect(redactSecrets('https://example.com:8080?email=alice@b.com')).toBe(
+      'https://example.com:8080?email=alice@b.com',
+    );
+    expect(redactSecrets('https://example.com:8080#section@1')).toBe(
+      'https://example.com:8080#section@1',
+    );
+  });
+
+  it('preserves JSON structure when headers have a prefix inside the JSON string', () => {
+    expect(redactSecrets('{"msg":"err: Cookie: sid=1","note":"keep"}')).toBe(
+      '{"msg":"err: Cookie: [REDACTED]","note":"keep"}',
+    );
+    expect(
+      redactSecrets(
+        '{"msg":"upstream failed: Authorization: Bearer tok123","status":502,"requestId":"req-1"}',
+      ),
+    ).toBe('{"msg":"upstream failed: Authorization: [REDACTED]","status":502,"requestId":"req-1"}');
+    expect(redactSecrets('["prefix Cookie: sid=1", {"ok":true}]')).toBe(
+      '["prefix Cookie: [REDACTED]", {"ok":true}]',
+    );
   });
 
   it('redacts Basic auth with encoded delimiters, unpadded Base64, URL-safe Base64, and punctuation', () => {

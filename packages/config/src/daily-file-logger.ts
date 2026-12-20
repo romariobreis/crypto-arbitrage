@@ -140,6 +140,7 @@ function redactUrlCredentials(text: string): string {
     let firstQueryOrHash = -1;
     let seenComma = false;
     let lastAt = -1;
+    let authorityAt = -1;
 
     while (end < len) {
       const code = text.charCodeAt(end);
@@ -189,6 +190,9 @@ function redactUrlCredentials(text: string): string {
         // %40 (@)
         if (matchesHexByteAt(text, end, 0x34, 0x30)) {
           lastAt = end;
+          if (firstSlash === -1 && firstQueryOrHash === -1) {
+            authorityAt = end;
+          }
           end += 3;
           continue;
         }
@@ -206,11 +210,17 @@ function redactUrlCredentials(text: string): string {
         firstQueryOrHash = end;
       } else if (code === 0x40) {
         lastAt = end;
+        if (firstSlash === -1 && firstQueryOrHash === -1) {
+          authorityAt = end;
+        }
       }
       end++;
     }
 
-    if (lastAt > authStart) {
+    if (authorityAt > authStart) {
+      result += `${text.slice(lastEmit, authStart)}[REDACTED]`;
+      lastEmit = authorityAt;
+    } else if (lastAt > authStart) {
       const slashBeforeAt = firstSlash !== -1 && firstSlash < lastAt;
       const queryBeforeAt = firstQueryOrHash !== -1 && firstQueryOrHash < lastAt;
       const isNumericPortBeforeSlash =
@@ -218,11 +228,21 @@ function redactUrlCredentials(text: string): string {
         slashBeforeAt &&
         firstColon < firstSlash &&
         /^\d+$/.test(text.slice(firstColonEnd, firstSlash));
+      const isNumericPortBeforeQuery =
+        firstColon !== -1 &&
+        queryBeforeAt &&
+        firstColon < firstQueryOrHash &&
+        /^\d+$/.test(text.slice(firstColonEnd, firstQueryOrHash));
       const isPathAfterHost = slashBeforeAt && (firstColon === -1 || firstColon > firstSlash);
       const isQueryAfterHost =
         queryBeforeAt && (firstColon === -1 || firstColon > firstQueryOrHash);
 
-      if (!isNumericPortBeforeSlash && !isPathAfterHost && !isQueryAfterHost) {
+      if (
+        !isNumericPortBeforeSlash &&
+        !isNumericPortBeforeQuery &&
+        !isPathAfterHost &&
+        !isQueryAfterHost
+      ) {
         result += `${text.slice(lastEmit, authStart)}[REDACTED]`;
         lastEmit = lastAt;
       }
@@ -522,7 +542,7 @@ function redactHeaderSecrets(text: string): string {
           next === '\r' ||
           next === '\n' ||
           (peek >= len && insideJsonQuote) ||
-          (insideJsonQuote &&
+          (!inQuote &&
             next === ',' &&
             isJsonValueStart(text, skipWhitespace(text, peek + 1), false));
         if (isJsonClose) break;
