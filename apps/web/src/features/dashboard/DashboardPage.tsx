@@ -422,16 +422,6 @@ export function DashboardPage() {
                 {fxData?.rate ? `R$ ${fxData.rate.toFixed(2)}` : '—'}
               </span>
             </div>
-            <button
-              type="button"
-              data-testid="manual-refresh"
-              onClick={() => void refetch()}
-              aria-label={t('dashboard.refreshNow')}
-              title={t('dashboard.refreshNow')}
-              className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--control-border)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition cursor-pointer"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
           </div>
         </div>
 

@@ -61,7 +61,6 @@
     "disconnected": "Desconectado",
     "lastUpdate": "Última {{time}}",
     "usdtBrl": "USDT/BRL",
-    "refreshNow": "Atualizar agora",
     "prefsError": "Não foi possível salvar suas preferências. As alterações podem não persistir.",
     "dismiss": "Dispensar",
     "sse": {

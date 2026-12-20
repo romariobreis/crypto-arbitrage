@@ -1,5 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+} from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -67,9 +74,54 @@ const COLORS = {
 };
 
 const DEV_LOG_DIR = path.join(ROOT_DIR, 'logs');
+const DEFAULT_DEV_LOG_RETENTION_DAYS = 30;
+const MS_PER_DAY = 86_400_000;
+const DEV_LOG_FILE_PATTERN = /^dev-(\d{4}-\d{2}-\d{2})\.log$/;
 const ANSI_ESCAPE_REGEX = new RegExp(`${String.fromCharCode(0x1b)}\\[[0-?]*[ -/]*[@-~]`, 'g');
 let devLogDate = '';
 let devLogDisabled = false;
+
+function resolveDevLogRetentionDays(raw) {
+  if (!raw || !raw.trim()) return DEFAULT_DEV_LOG_RETENTION_DAYS;
+  const parsed = Number(raw.trim());
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_DEV_LOG_RETENTION_DAYS;
+  return Math.floor(parsed);
+}
+
+const devLogRetentionDays = resolveDevLogRetentionDays(sharedEnv.LOG_RETENTION_DAYS);
+
+function pruneOldDevLogs(todayUtc) {
+  const todayMs = Date.parse(`${todayUtc}T00:00:00.000Z`);
+  const cutoffMs = todayMs - devLogRetentionDays * MS_PER_DAY;
+
+  let entries;
+  try {
+    entries = readdirSync(DEV_LOG_DIR);
+  } catch {
+    return;
+  }
+
+  for (const entry of entries) {
+    const match = DEV_LOG_FILE_PATTERN.exec(entry);
+    if (!match) continue;
+
+    const datePart = match[1];
+    const fileDateMs = Date.parse(`${datePart}T00:00:00.000Z`);
+    if (
+      !Number.isFinite(fileDateMs) ||
+      new Date(fileDateMs).toISOString().slice(0, 10) !== datePart
+    ) {
+      continue;
+    }
+    if (fileDateMs >= cutoffMs) continue;
+
+    try {
+      unlinkSync(path.join(DEV_LOG_DIR, entry));
+    } catch {
+      // Ignore pruning errors so dev startup never crashes.
+    }
+  }
+}
 
 function writeDevLog(text) {
   if (devLogDisabled) return;
@@ -80,12 +132,14 @@ function writeDevLog(text) {
   try {
     if (today !== devLogDate) {
       mkdirSync(DEV_LOG_DIR, { recursive: true, mode: 0o700 });
+      pruneOldDevLogs(today);
       devLogDate = today;
     }
     appendFileSync(filePath, cleaned, { encoding: 'utf8', mode: 0o600 });
   } catch {
     try {
       mkdirSync(DEV_LOG_DIR, { recursive: true, mode: 0o700 });
+      pruneOldDevLogs(today);
       devLogDate = today;
       appendFileSync(filePath, cleaned, { encoding: 'utf8', mode: 0o600 });
     } catch {

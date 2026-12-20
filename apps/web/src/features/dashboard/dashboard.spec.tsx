@@ -433,14 +433,13 @@ describe('Dashboard components & SSE stream hook', () => {
     fireEvent.click(spreadSortBtn);
     expect(spreadTh).toHaveAttribute('aria-sort', 'ascending');
 
-    // Exercise favorite, onlyFavorites filter, manual refresh, hide row, and restore hidden rows
+    // Exercise favorite, onlyFavorites filter, hide row, and restore hidden rows
     fireEvent.click(screen.getByLabelText('Favoritar ENS-USDT'));
     fireEvent.click(screen.getByTestId('filter-only-favorites'));
     expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
     expect(screen.queryByTestId('opportunity-row-LOW-USDT')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('filter-only-favorites'));
 
-    fireEvent.click(screen.getByTestId('manual-refresh'));
     fireEvent.click(screen.getByLabelText('Ocultar ENS-USDT'));
     expect(screen.queryByTestId('opportunity-row-ENS-USDT')).not.toBeInTheDocument();
 
