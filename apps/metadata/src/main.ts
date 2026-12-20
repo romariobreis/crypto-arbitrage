@@ -60,7 +60,7 @@ function createConsoleLogger(): Logger {
 }
 
 async function main(): Promise<void> {
-  attachDailyFileLogging('metadata');
+  const logHandle = attachDailyFileLogging('metadata');
   const env = loadEnv(MetadataEnvSchema);
   const logger = createConsoleLogger();
   const clock: Clock = {
@@ -140,6 +140,7 @@ async function main(): Promise<void> {
     clearInterval(metadataTimer);
     clearInterval(fxTimer);
     await Promise.allSettled([redis.quit(), prisma.$disconnect()]);
+    logHandle.dispose();
     process.exit(0);
   };
 

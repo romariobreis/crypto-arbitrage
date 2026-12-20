@@ -75,15 +75,22 @@ function writeDevLog(text) {
   if (devLogDisabled) return;
   const cleaned = text.replace(ANSI_ESCAPE_REGEX, '');
   if (!cleaned) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const filePath = path.join(DEV_LOG_DIR, `dev-${today}.log`);
   try {
-    const today = new Date().toISOString().slice(0, 10);
     if (today !== devLogDate) {
-      mkdirSync(DEV_LOG_DIR, { recursive: true });
+      mkdirSync(DEV_LOG_DIR, { recursive: true, mode: 0o700 });
       devLogDate = today;
     }
-    appendFileSync(path.join(DEV_LOG_DIR, `dev-${today}.log`), cleaned, 'utf8');
+    appendFileSync(filePath, cleaned, { encoding: 'utf8', mode: 0o600 });
   } catch {
-    devLogDisabled = true;
+    try {
+      mkdirSync(DEV_LOG_DIR, { recursive: true, mode: 0o700 });
+      devLogDate = today;
+      appendFileSync(filePath, cleaned, { encoding: 'utf8', mode: 0o600 });
+    } catch {
+      devLogDisabled = true;
+    }
   }
 }
 

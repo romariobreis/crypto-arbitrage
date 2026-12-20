@@ -32,17 +32,23 @@ function makeResponse(ok: boolean, status: number, body: unknown): Response {
 describe('AwesomeApiFxAdapter & SyncFxRateUseCase', () => {
   it('fetches USDT/BRL from Binance primary and caches it', async () => {
     const fetchMock = vi.fn(async (url: string | URL | Request) => {
-      expect(String(url)).toBe(BINANCE_USDT_BRL_TICKER_URL);
+      void url;
       return makeResponse(true, 200, { symbol: 'USDTBRL', price: '5.82' });
-    }) as unknown as HttpFetchFn;
+    });
 
-    const fxAdapter = new AwesomeApiFxAdapter(FIXED_CLOCK, NOOP_LOGGER, fetchMock);
+    const fxAdapter = new AwesomeApiFxAdapter(
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
     const setFxRate = vi.fn(async () => undefined);
     const cache = { setFxRate } as unknown as MetadataCachePort;
 
     const useCase = new SyncFxRateUseCase(fxAdapter, cache, NOOP_LOGGER);
     const quote = await useCase.execute();
 
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(BINANCE_USDT_BRL_TICKER_URL);
     expect(quote).toEqual({
       pair: 'USDT-BRL',
       rate: 5.82,
@@ -57,17 +63,23 @@ describe('AwesomeApiFxAdapter & SyncFxRateUseCase', () => {
       if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
         return makeResponse(false, 503, {});
       }
-      expect(String(url)).toBe(AWESOME_API_USD_BRL_URL);
       return makeResponse(true, 200, { USDBRL: { bid: '5.7900' } });
-    }) as unknown as HttpFetchFn;
+    });
 
-    const fxAdapter = new AwesomeApiFxAdapter(FIXED_CLOCK, NOOP_LOGGER, fetchMock);
+    const fxAdapter = new AwesomeApiFxAdapter(
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
     const setFxRate = vi.fn(async () => undefined);
     const cache = { setFxRate } as unknown as MetadataCachePort;
 
     const useCase = new SyncFxRateUseCase(fxAdapter, cache, NOOP_LOGGER);
     const quote = await useCase.execute();
 
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(BINANCE_USDT_BRL_TICKER_URL);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toBe(AWESOME_API_USD_BRL_URL);
     expect(quote).toEqual({
       pair: 'USDT-BRL',
       rate: 5.79,
@@ -78,16 +90,118 @@ describe('AwesomeApiFxAdapter & SyncFxRateUseCase', () => {
   });
 
   it('returns null without throwing when both FX sources fail', async () => {
-    const fetchMock = vi.fn(async () => makeResponse(false, 500, {})) as unknown as HttpFetchFn;
-    const fxAdapter = new AwesomeApiFxAdapter(FIXED_CLOCK, NOOP_LOGGER, fetchMock);
+    const fetchMock = vi.fn(async () => makeResponse(false, 500, {}));
+    const fxAdapter = new AwesomeApiFxAdapter(
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
     const setFxRate = vi.fn(async () => undefined);
     const cache = { setFxRate } as unknown as MetadataCachePort;
 
     const useCase = new SyncFxRateUseCase(fxAdapter, cache, NOOP_LOGGER);
     const quote = await useCase.execute();
 
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(quote).toBeNull();
     expect(setFxRate).not.toHaveBeenCalled();
+  });
+
+  it.each(['0', 'abc', '-5.8', '1e1', '5.8xyz', '0.05', '150'])(
+    'rejects invalid or out-of-bounds rate %s from Binance and AwesomeAPI',
+    async (badRate) => {
+      const fetchMock = vi.fn(async (url: string | URL | Request) => {
+        if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+          return makeResponse(true, 200, { symbol: 'USDTBRL', price: badRate });
+        }
+        return makeResponse(true, 200, { USDBRL: { bid: badRate } });
+      });
+
+      const fxAdapter = new AwesomeApiFxAdapter(
+        FIXED_CLOCK,
+        NOOP_LOGGER,
+        fetchMock as unknown as HttpFetchFn,
+      );
+      await expect(fxAdapter.fetchUsdtBrl()).rejects.toThrow();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('rejects mismatched Binance symbol and falls back to AwesomeAPI', async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+        return makeResponse(true, 200, { symbol: 'BTCBRL', price: '5.82' });
+      }
+      return makeResponse(true, 200, { USDBRL: { bid: '5.80' } });
+    });
+
+    const fxAdapter = new AwesomeApiFxAdapter(
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+    const quote = await fxAdapter.fetchUsdtBrl();
+
+    expect(quote.source).toBe('awesomeapi');
+    expect(quote.rate).toBe(5.8);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects malformed AwesomeAPI payload shape (including legacy USDTBRL key)', async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+        return makeResponse(false, 503, {});
+      }
+      return makeResponse(true, 200, { USDTBRL: { bid: '5.80' } });
+    });
+
+    const fxAdapter = new AwesomeApiFxAdapter(
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+    await expect(fxAdapter.fetchUsdtBrl()).rejects.toThrow();
+  });
+
+  it('rejects single-step deviation greater than 15% from last good rate', async () => {
+    let price = '5.80';
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+        return makeResponse(true, 200, { symbol: 'USDTBRL', price });
+      }
+      return makeResponse(true, 200, { USDBRL: { bid: price } });
+    });
+
+    const fxAdapter = new AwesomeApiFxAdapter(
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+    const first = await fxAdapter.fetchUsdtBrl();
+    expect(first.rate).toBe(5.8);
+
+    price = '7.00'; // > 20% jump
+    await expect(fxAdapter.fetchUsdtBrl()).rejects.toThrow(/deviation exceeded 15%/);
+  });
+
+  it('passes redirect: error and handles an already-aborted parent AbortSignal', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      expect(init?.redirect).toBe('error');
+      if (init?.signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      return makeResponse(true, 200, { symbol: 'USDTBRL', price: '5.82' });
+    });
+
+    const fxAdapter = new AwesomeApiFxAdapter(
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+    await expect(fxAdapter.fetchUsdtBrl(controller.signal)).rejects.toThrow('Aborted');
   });
 
   it('aborts and returns null on FX sync timeout', async () => {
@@ -121,10 +235,14 @@ describe('AwesomeApiFxAdapter & SyncFxRateUseCase', () => {
       }
       expect(signal.aborted).toBe(false);
       return makeResponse(true, 200, { USDBRL: { bid: '5.81' } });
-    }) as unknown as HttpFetchFn;
+    });
 
     const parentController = new AbortController();
-    const fxAdapter = new AwesomeApiFxAdapter(FIXED_CLOCK, NOOP_LOGGER, fetchMock);
+    const fxAdapter = new AwesomeApiFxAdapter(
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
     const quote = await fxAdapter.fetchUsdtBrl(parentController.signal);
 
     expect(quote.source).toBe('awesomeapi');

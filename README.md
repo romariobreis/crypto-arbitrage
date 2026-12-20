@@ -54,7 +54,7 @@ docker compose -f infra/docker-compose.e2e.yml down -v
 ## Daily Log Files
 
 - **Local development** (`pnpm dev:all` / `pnpm dev:mock`): Aggregated ANSI-stripped terminal output is written to `./logs/dev-YYYY-MM-DD.log` (UTC date, auto-rotating at midnight UTC).
-- **Production (Hostinger)**: Each backend service (`api`, `ingestion`, `metadata`, `arbitrage-engine`) mirrors stdout/stderr (ANSI-stripped) to `./logs/<service>-YYYY-MM-DD.log` via `LOG_DIR=/var/log/arb` mounted from `${APP_LOGS_DIR:-./logs}` and automatically prunes files older than `LOG_RETENTION_DAYS` (default `14`).
+- **Production (Hostinger)**: Each backend service (`api`, `ingestion`, `metadata`, `arbitrage-engine`) mirrors stdout/stderr (ANSI-stripped, secrets redacted) to `./logs/<service>-YYYY-MM-DD.log` via `LOG_DIR=/var/log/arb` mounted from `${APP_LOGS_DIR:-../logs}` (relative to `infra/`, or an absolute path) and automatically prunes files older than `LOG_RETENTION_DAYS` (default `14`). For non-compose runs, set `LOG_DIR` directly.
 
 ## CI/CD & GitHub Secrets
 

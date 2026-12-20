@@ -84,7 +84,11 @@ services:
       dockerfile: infra/docker/api.Dockerfile
     restart: unless-stopped
     mem_limit: ${MEM_LIMIT_API:-512m}
-    logging: *default-logging
+    logging:
+      driver: json-file
+      options:
+        max-size: '20m'
+        max-file: '5'
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -103,7 +107,7 @@ services:
       LOG_DIR: /var/log/arb
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
     volumes:
-      - ${APP_LOGS_DIR:-./logs}:/var/log/arb
+      - ${APP_LOGS_DIR:-../logs}:/var/log/arb
     networks:
       - edge
       - egress
@@ -130,7 +134,11 @@ services:
         APP_NAME: ingestion
     restart: unless-stopped
     mem_limit: ${MEM_LIMIT_INGESTION:-384m}
-    logging: *default-logging
+    logging:
+      driver: json-file
+      options:
+        max-size: '20m'
+        max-file: '5'
     environment:
       NODE_ENV: production
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
@@ -138,7 +146,7 @@ services:
       LOG_DIR: /var/log/arb
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
     volumes:
-      - ${APP_LOGS_DIR:-./logs}:/var/log/arb
+      - ${APP_LOGS_DIR:-../logs}:/var/log/arb
     networks:
       - egress
       - redis_net
@@ -155,7 +163,11 @@ services:
         APP_NAME: metadata
     restart: unless-stopped
     mem_limit: ${MEM_LIMIT_METADATA:-384m}
-    logging: *default-logging
+    logging:
+      driver: json-file
+      options:
+        max-size: '20m'
+        max-file: '5'
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
@@ -186,7 +198,7 @@ services:
       LOG_DIR: /var/log/arb
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
     volumes:
-      - ${APP_LOGS_DIR:-./logs}:/var/log/arb
+      - ${APP_LOGS_DIR:-../logs}:/var/log/arb
     networks:
       - egress
       - redis_net
@@ -206,7 +218,11 @@ services:
         APP_NAME: arbitrage-engine
     restart: unless-stopped
     mem_limit: ${MEM_LIMIT_ENGINE:-384m}
-    logging: *default-logging
+    logging:
+      driver: json-file
+      options:
+        max-size: '20m'
+        max-file: '5'
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
@@ -222,7 +238,7 @@ services:
       LOG_DIR: /var/log/arb
       LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
     volumes:
-      - ${APP_LOGS_DIR:-./logs}:/var/log/arb
+      - ${APP_LOGS_DIR:-../logs}:/var/log/arb
     networks:
       - egress
       - redis_net

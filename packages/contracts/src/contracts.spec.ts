@@ -73,6 +73,24 @@ describe('@arb/contracts', () => {
         ExchangeMetadataSnapshotSchema.parse({ ...validMeta, takerFeeRate: -0.01 }),
       ).toThrow();
     });
+
+    it('accepts legacy metadata snapshots without optional estimated fee flags', () => {
+      const legacyFalse = ExchangeMetadataSnapshotSchema.parse({
+        ...validMeta,
+        estimated: false,
+      });
+      const legacyTrue = ExchangeMetadataSnapshotSchema.parse({
+        ...validMeta,
+        estimated: true,
+      });
+
+      expect(legacyFalse.estimated).toBe(false);
+      expect(legacyFalse.takerFeeEstimated).toBeUndefined();
+      expect(legacyFalse.networks[0]?.withdrawFeeEstimated).toBeUndefined();
+      expect(legacyTrue.estimated).toBe(true);
+      expect(legacyTrue.takerFeeEstimated).toBeUndefined();
+      expect(legacyTrue.networks[0]?.withdrawFeeEstimated).toBeUndefined();
+    });
   });
 
   describe('DepthBandResultSchema & OpportunityEventSchema', () => {

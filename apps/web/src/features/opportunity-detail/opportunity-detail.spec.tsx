@@ -117,9 +117,11 @@ describe('OpportunityDetail components & page', () => {
     const user = userEvent.setup();
 
     const { rerender } = render(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={detail} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={detail} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     await waitFor(() => {
@@ -154,15 +156,17 @@ describe('OpportunityDetail components & page', () => {
     expect(screen.queryByTestId('calculator-validation-hint')).not.toBeInTheDocument();
 
     rerender(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator
-          detail={makeDetail({
-            executable: false,
-            infeasibleReason: 'NO_COMMON_NETWORK',
-            sellBid: 9.8,
-          })}
-        />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator
+            detail={makeDetail({
+              executable: false,
+              infeasibleReason: 'NO_COMMON_NETWORK',
+              sellBid: 9.8,
+            })}
+          />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
     await waitFor(() => {
       expect(screen.getByTestId('calculator-status-card')).toHaveTextContent(
@@ -516,9 +520,11 @@ describe('OpportunityDetail components & page', () => {
     }) as unknown as typeof fetch;
 
     const { rerender } = render(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={detail} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={detail} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     await waitFor(() => {
@@ -526,9 +532,11 @@ describe('OpportunityDetail components & page', () => {
     });
 
     rerender(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     // Must remain VWAP Servidor both before and while refresh fetch is in flight
@@ -598,9 +606,11 @@ describe('OpportunityDetail components & page', () => {
     }) as unknown as typeof fetch;
 
     const { rerender } = render(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={detail} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={detail} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     await waitFor(() => {
@@ -609,9 +619,11 @@ describe('OpportunityDetail components & page', () => {
     expect(screen.getByTestId('calculator-net-usd')).toHaveTextContent('+$46.95');
 
     rerender(
-      <I18nextProvider i18n={i18n}>
-        <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
-      </I18nextProvider>,
+      <MemoryRouter>
+        <I18nextProvider i18n={i18n}>
+          <NetProfitCalculator detail={{ ...detail, updatedAtMs: 6_000 }} />
+        </I18nextProvider>
+      </MemoryRouter>,
     );
 
     await waitFor(() => expect(simCallCount).toBe(2));

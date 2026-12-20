@@ -65,7 +65,10 @@ export function OpportunityDetailPage() {
             <ArrowLeft className="w-3.5 h-3.5" />
             {t('detail.back')}
           </Link>
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-[var(--accent-rose)]">
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-sm text-[var(--accent-rose)]"
+          >
             {t('detail.notFound')}
           </div>
         </div>

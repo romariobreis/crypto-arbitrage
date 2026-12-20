@@ -8,7 +8,9 @@ import { AppModule } from './app.module.js';
 import { loadApiEnv } from './config/env.js';
 
 async function bootstrap(): Promise<void> {
-  attachDailyFileLogging('api');
+  const logHandle = attachDailyFileLogging('api');
+  process.once('beforeExit', () => logHandle.dispose());
+  process.once('exit', () => logHandle.dispose());
   const env = loadApiEnv();
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,

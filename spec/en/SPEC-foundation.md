@@ -79,8 +79,9 @@ crypto-arbitrage/
 │   ├── docker-compose.dev.yml   # Postgres 16 + Redis 7 for development/testing
 │   └── docker-compose.prod.yml  # Reserved for delivery-ci module
 ├── e2e/                     # Reserved for delivery-ci module (Playwright)
-├── docs/intent/             # Confirmed statement of intent
-├── spec/                    # Capability Map and per-module specifications
+├── docs/{en,pt-BR}/intent/  # Confirmed statement of intent
+├── spec/{en,pt-BR}/         # Capability Map and per-module specifications
+├── tasks/{en,pt-BR}/        # Implementation plan and task checklist
 ├── .github/workflows/       # CI (PR checks + future E2E on merge to main)
 ├── .env.example
 ├── package.json

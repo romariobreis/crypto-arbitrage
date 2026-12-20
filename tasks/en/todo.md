@@ -262,11 +262,11 @@ Plan: [plan.md](./plan.md)
 **Estimated scope:** Medium (3-5 files)
 
 ### Task 14: Implement CCXT read-only metadata sync (5m cycle, 4 concurrent, 60m preservation) & USDT/BRL FX sync
-**Description:** Implement `CcxtMetadataAdapter` (using optional read-only API keys from `.env`, concurrency ≤4, 10s timeout/exchange), `SyncExchangeMetadataUseCase` (5m cycle, 60m stale snapshot preservation), and `AwesomeApiFxAdapter` (60s `USDT/BRL` sync with Binance fallback to `arb:cache:fx:usdt-brl`).
+**Description:** Implement `CcxtMetadataAdapter` (using optional read-only API keys from `.env`, concurrency ≤4, 10s timeout/exchange), `SyncExchangeMetadataUseCase` (5m cycle, 60m stale snapshot preservation), and `AwesomeApiFxAdapter` (60s `USDT/BRL` sync with **Binance `USDTBRL` primary** and **AwesomeAPI `USD-BRL` fallback** to `arb:cache:fx:usdt-brl`).
 **Acceptance criteria:**
 - [x] Sync respects concurrency ≤ 4 and 10s timeout per exchange without one failure aborting others.
 - [x] Failed exchange preserves valid snapshot up to 60 min before setting `estimated: true`.
-- [x] `arb:cache:fx:usdt-brl` updates with AwesomeAPI primary and Binance fallback.
+- [x] `arb:cache:fx:usdt-brl` updates with **Binance `USDTBRL` primary** and **AwesomeAPI `USD-BRL` fallback**.
 **Verification:**
 - [x] Tests pass: `pnpm --filter @arb/metadata test -- --coverage`
 - [x] Build succeeds: `pnpm --filter @arb/metadata build typecheck lint`

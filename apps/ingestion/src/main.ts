@@ -132,7 +132,7 @@ export async function seedMockRedisState(redis: Redis): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
-  attachDailyFileLogging('ingestion');
+  const logHandle = attachDailyFileLogging('ingestion');
   const env = loadEnv(IngestionEnvSchema);
   assertIngestionModeAllowed(env.INGESTION_MODE);
   const publisher = new RedisTickPublisherAdapter(env.REDIS_URL);
@@ -212,6 +212,7 @@ async function bootstrap(): Promise<void> {
         });
       }
     }
+    logHandle.dispose();
     process.exit(0);
   };
 

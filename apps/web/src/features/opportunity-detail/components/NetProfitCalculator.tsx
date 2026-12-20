@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { Calculator } from 'lucide-react';
 import { ApiError, apiClient } from '../../../shared/api/client.js';
 import type {
@@ -17,6 +18,45 @@ interface ServerSimulationState {
   investmentUsd: number;
   result: SimulateProfitResponse;
 }
+
+type CalculatorMode = 'invalid' | 'expired' | 'simulating' | 'offline' | 'viable' | 'infeasible';
+
+const MODE_BADGE_CLASS: Record<CalculatorMode, string> = {
+  invalid: 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] text-[10px]',
+  expired: 'border-rose-500/30 bg-rose-500/10 text-[var(--accent-rose)] text-xs',
+  simulating:
+    'border-[var(--accent-indigo)]/40 bg-[var(--accent-indigo)]/10 text-[var(--accent-indigo)] text-[10px]',
+  offline: 'border-amber-500/30 bg-amber-500/10 text-[var(--accent-amber)] text-[10px]',
+  viable: 'border-emerald-500/30 bg-emerald-500/10 text-[var(--accent-emerald)] text-[10px]',
+  infeasible: 'border-emerald-500/30 bg-emerald-500/10 text-[var(--accent-emerald)] text-[10px]',
+};
+
+const MODE_CARD_CLASS: Record<CalculatorMode, string> = {
+  invalid: 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]',
+  expired: 'border-rose-500/40 bg-rose-500/10',
+  simulating: 'border-[var(--accent-indigo)]/40 bg-[var(--accent-indigo)]/10',
+  offline: 'border-amber-500/40 bg-amber-500/10',
+  viable: 'border-emerald-500/40 bg-emerald-500/10',
+  infeasible: 'border-rose-500/40 bg-rose-500/10',
+};
+
+const MODE_TEXT_CLASS: Record<CalculatorMode, string> = {
+  invalid: 'text-[var(--text-muted)]',
+  expired: 'text-[var(--accent-rose)]',
+  simulating: 'text-[var(--accent-indigo)]',
+  offline: 'text-[var(--accent-amber)]',
+  viable: 'text-[var(--accent-emerald)]',
+  infeasible: 'text-[var(--accent-rose)]',
+};
+
+const MODE_STATUS_LABEL_SIZE: Record<CalculatorMode, string> = {
+  invalid: 'text-[11px]',
+  expired: 'text-xs',
+  simulating: 'text-[11px]',
+  offline: 'text-[11px]',
+  viable: 'text-[11px]',
+  infeasible: 'text-[11px]',
+};
 
 const PRESETS = [100, 500, 1000, 5000, 10000, 25000];
 
@@ -169,17 +209,44 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
       ? serverResult.result
       : localResult;
   const isViable = serverMatches && activeResult.executable && activeResult.netProfitUsd > 0;
+  const mode: CalculatorMode = !isValidAmount
+    ? 'invalid'
+    : isExpired
+      ? 'expired'
+      : isSimulating
+        ? 'simulating'
+        : isOffline
+          ? 'offline'
+          : isViable
+            ? 'viable'
+            : 'infeasible';
   const offlineWarningText = t('detail.calculator.offlineWarning');
   const expiredWarningText = t('detail.calculator.expiredWarning');
-  const statusAnnouncement = !isValidAmount
-    ? t('detail.calculator.minInvestmentHint')
-    : isExpired
-      ? `${t('detail.calculator.expired')} — ${expiredWarningText}`
-      : isSimulating
-        ? t('detail.calculator.simulating')
-        : isOffline
-          ? `${t('detail.calculator.offlineEstimate')} ${formatPct(activeResult.netProfitPct)} (${formatUsd(activeResult.netProfitUsd, true)})`
-          : `${isViable ? t('detail.calculator.viable') : t('detail.calculator.infeasible')} ${formatPct(activeResult.netProfitPct)} (${formatUsd(activeResult.netProfitUsd, true)})`;
+  const badgeTextMap: Record<CalculatorMode, string> = {
+    invalid: '—',
+    expired: t('detail.calculator.expired'),
+    simulating: t('detail.calculator.simulating'),
+    offline: t('detail.calculator.offlineEstimate'),
+    viable: t('detail.calculator.serverVwap'),
+    infeasible: t('detail.calculator.serverVwap'),
+  };
+  const statusTitleMap: Record<CalculatorMode, string> = {
+    invalid: '—',
+    expired: t('detail.calculator.expired'),
+    simulating: t('detail.calculator.simulating'),
+    offline: t('detail.calculator.offlineEstimate'),
+    viable: t('detail.calculator.viable'),
+    infeasible: t('detail.calculator.infeasible'),
+  };
+  const statusAnnouncementMap: Record<CalculatorMode, string> = {
+    invalid: t('detail.calculator.minInvestmentHint'),
+    expired: `${t('detail.calculator.expired')}. ${expiredWarningText}`,
+    simulating: t('detail.calculator.simulating'),
+    offline: `${t('detail.calculator.offlineEstimate')} ${formatPct(activeResult.netProfitPct)} (${formatUsd(activeResult.netProfitUsd, true)})`,
+    viable: `${t('detail.calculator.viable')} ${formatPct(activeResult.netProfitPct)} (${formatUsd(activeResult.netProfitUsd, true)})`,
+    infeasible: `${t('detail.calculator.infeasible')} ${formatPct(activeResult.netProfitPct)} (${formatUsd(activeResult.netProfitUsd, true)})`,
+  };
+  const statusAnnouncement = statusAnnouncementMap[mode];
 
   return (
     <section
@@ -197,27 +264,9 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
         <div className="flex items-center gap-2">
           <span
             data-testid="calculator-mode-badge"
-            className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${
-              !isValidAmount
-                ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)]'
-                : isExpired
-                  ? 'border-rose-500/30 bg-rose-500/10 text-[var(--accent-rose)]'
-                  : isSimulating
-                    ? 'border-[var(--accent-indigo)]/40 bg-[var(--accent-indigo)]/10 text-[var(--accent-indigo)]'
-                    : isOffline
-                      ? 'border-amber-500/30 bg-amber-500/10 text-[var(--accent-amber)]'
-                      : 'border-emerald-500/30 bg-emerald-500/10 text-[var(--accent-emerald)]'
-            }`}
+            className={`px-2 py-0.5 rounded font-semibold border ${MODE_BADGE_CLASS[mode]}`}
           >
-            {!isValidAmount
-              ? '—'
-              : isExpired
-                ? t('detail.calculator.expired')
-                : isSimulating
-                  ? t('detail.calculator.simulating')
-                  : isOffline
-                    ? t('detail.calculator.offlineEstimate')
-                    : t('detail.calculator.serverVwap')}
+            {badgeTextMap[mode]}
           </span>
           <span className="text-xs text-[var(--text-muted)]">
             {t('detail.calculator.subtitle')}
@@ -289,75 +338,37 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
 
         <div
           data-testid="calculator-status-card"
-          className={`rounded-xl border p-4 flex flex-col items-center justify-center text-center ${
-            !isValidAmount
-              ? 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]'
-              : isExpired
-                ? 'border-rose-500/40 bg-rose-500/10'
-                : isSimulating
-                  ? 'border-[var(--accent-indigo)]/40 bg-[var(--accent-indigo)]/10'
-                  : isOffline
-                    ? 'border-amber-500/40 bg-amber-500/10'
-                    : isViable
-                      ? 'border-emerald-500/40 bg-emerald-500/10'
-                      : 'border-rose-500/40 bg-rose-500/10'
-          }`}
+          className={`rounded-xl border p-4 flex flex-col items-center justify-center text-center ${MODE_CARD_CLASS[mode]}`}
         >
           <div
-            className={`text-[11px] font-bold uppercase tracking-wider ${
-              !isValidAmount
-                ? 'text-[var(--text-muted)]'
-                : isExpired
-                  ? 'text-[var(--accent-rose)]'
-                  : isSimulating
-                    ? 'text-[var(--accent-indigo)]'
-                    : isOffline
-                      ? 'text-[var(--accent-amber)]'
-                      : isViable
-                        ? 'text-[var(--accent-emerald)]'
-                        : 'text-[var(--accent-rose)]'
-            }`}
+            className={`${MODE_STATUS_LABEL_SIZE[mode]} font-bold uppercase tracking-wider ${MODE_TEXT_CLASS[mode]}`}
           >
-            {!isValidAmount
-              ? '—'
-              : isExpired
-                ? t('detail.calculator.expired')
-                : isSimulating
-                  ? t('detail.calculator.simulating')
-                  : isOffline
-                    ? t('detail.calculator.offlineEstimate')
-                    : isViable
-                      ? t('detail.calculator.viable')
-                      : t('detail.calculator.infeasible')}
+            {statusTitleMap[mode]}
           </div>
           <div
             data-testid="calculator-net-pct"
-            className={`mt-1 text-3xl font-extrabold font-mono tabular-nums ${
-              !isValidAmount
-                ? 'text-[var(--text-muted)]'
-                : isExpired
-                  ? 'text-[var(--accent-rose)]'
-                  : isSimulating
-                    ? 'text-[var(--accent-indigo)]'
-                    : isOffline
-                      ? 'text-[var(--accent-amber)]'
-                      : isViable
-                        ? 'text-[var(--accent-emerald)]'
-                        : 'text-[var(--accent-rose)]'
-            }`}
+            className={`mt-1 text-3xl font-extrabold font-mono tabular-nums ${MODE_TEXT_CLASS[mode]}`}
           >
-            {formatPct(activeResult.netProfitPct)}
+            {isExpired ? '—' : formatPct(activeResult.netProfitPct)}
           </div>
           <div
             data-testid="calculator-net-usd"
             className="mt-1 text-xs font-mono tabular-nums text-[var(--text-secondary)]"
           >
             {t('detail.calculator.netProfitLabel', {
-              value: formatUsd(activeResult.netProfitUsd, true),
+              value: isExpired ? '—' : formatUsd(activeResult.netProfitUsd, true),
             })}
           </div>
           {isExpired ? (
-            <p className="mt-1.5 text-[11px] text-[var(--accent-rose)]">{expiredWarningText}</p>
+            <>
+              <p className="mt-1.5 text-xs text-[var(--accent-rose)]">{expiredWarningText}</p>
+              <Link
+                to="/"
+                className="mt-2 inline-flex items-center rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-semibold text-[var(--accent-rose)] hover:bg-rose-500/20"
+              >
+                {t('detail.back')}
+              </Link>
+            </>
           ) : (
             isOffline && (
               <p className="mt-1.5 text-[11px] text-[var(--accent-amber)]">{offlineWarningText}</p>
@@ -439,22 +450,10 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
         </div>
         <div className="flex justify-between border-t border-[var(--border-subtle)] pt-2 text-sm font-bold">
           <span>{t('detail.calculator.finalNetProfit')}</span>
-          <span
-            className={`font-mono tabular-nums ${
-              !isValidAmount
-                ? 'text-[var(--text-muted)]'
-                : isExpired
-                  ? 'text-[var(--accent-rose)]'
-                  : isSimulating
-                    ? 'text-[var(--accent-indigo)]'
-                    : isOffline
-                      ? 'text-[var(--accent-amber)]'
-                      : isViable
-                        ? 'text-[var(--accent-emerald)]'
-                        : 'text-[var(--accent-rose)]'
-            }`}
-          >
-            {formatUsd(activeResult.netProfitUsd, true)} ({formatPct(activeResult.netProfitPct)})
+          <span className={`font-mono tabular-nums ${MODE_TEXT_CLASS[mode]}`}>
+            {isExpired
+              ? '—'
+              : `${formatUsd(activeResult.netProfitUsd, true)} (${formatPct(activeResult.netProfitPct)})`}
           </span>
         </div>
       </div>

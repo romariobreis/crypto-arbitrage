@@ -16,7 +16,7 @@ Build the standalone worker `apps/metadata` responsible for keeping the data tha
 ## Tech Stack
 
 - **Runtime:** Node.js 22 LTS + TypeScript 5.6+
-- **Collection:** `ccxt` 4.x (`fetchCurrencies`, `fetchTradingFees`) + `undici` (AwesomeAPI / FX)
+- **Collection:** `ccxt` 4.x (`fetchCurrencies`, `fetchTradingFees`) + `undici` (Binance / AwesomeAPI FX)
 - **Persistence & Cache:** PostgreSQL 16 (Prisma `@arb/database`) + Redis 7 (`ioredis`)
 - **Contracts:** `@arb/domain`, `@arb/contracts`, `@arb/config`
 - **Testing:** Vitest 2.x
@@ -53,7 +53,7 @@ apps/metadata/src/
 │   │   ├── ccxt-metadata.adapter.ts       # Uses read-only keys from .env when present
 │   │   └── conservative-fallback.table.ts # Explicit fallback (estimated: true)
 │   ├── fx/
-│   │   └── awesomeapi-fx.adapter.ts       # Primary AwesomeAPI + Binance USDT-BRL fallback
+│   │   └── awesomeapi-fx.adapter.ts       # Binance USDTBRL primary + AwesomeAPI USD-BRL fallback
 │   ├── persistence/
 │   │   └── prisma-metadata.repository.ts
 │   └── redis/
@@ -74,11 +74,11 @@ apps/metadata/src/
    - Maps heterogeneous aliases to canonical codes (`ERC20`, `TRC20`, `BEP20`, `SOL`, `ARBITRUM`, `OPTIMISM`, `POLYGON`, `BASE`, `AVAXC`, `TON`, `BTC`, `LTC`, etc.).
    - Preserves approximate `confirmations` when provided by the exchange.
 4. **`USDT/BRL` FX Rate:**
-   - Updates every **60s** via AwesomeAPI (with fallback to Binance's cached `USDT-BRL` ticker) and writes to `arb:cache:fx:usdt-brl`.
+   - Updates every **60s** via **Binance `USDTBRL` primary** (with **AwesomeAPI `USD-BRL` fallback**) and writes to `arb:cache:fx:usdt-brl`.
 
 ## Data Model (Prisma)
 
-- **`ExchangeCoinMetadata`**: `id`, `exchange`, `coin` (e.g., `ENS`, `BTC`), `takerFeeRate`, `networks` (typed JSON: `[{ network, rawNetwork, depositEnabled, withdrawEnabled, withdrawFee, minWithdraw, confirmations }]`), `estimated` (`boolean`), `updatedAt`. Unique index `(exchange, coin)`.
+- **`ExchangeCoinMetadata`**: `id`, `exchange`, `coin` (e.g., `ENS`, `BTC`), `takerFeeRate`, `networks` (typed JSON: `[{ network, rawNetwork, depositEnabled, withdrawEnabled, withdrawFee, minWithdraw, confirmations, withdrawFeeEstimated?: boolean }]`), `estimated` (`boolean`), `takerFeeEstimated?: boolean`, `updatedAt`. Unique index `(exchange, coin)`. For backwards-compatibility, `estimated` remains the aggregate flag (`true` when any fee or status falls back to conservative defaults), while optional `takerFeeEstimated` and `withdrawFeeEstimated` distinguish per-field estimation.
 
 ## Code Style
 

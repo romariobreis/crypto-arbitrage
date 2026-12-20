@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { EXCHANGE_IDS } from '@arb/domain';
 
+// Precedence for consumers reading fee-estimation flags from legacy snapshots:
+//   takerFeeEstimated ?? estimated
+//   withdrawFeeEstimated ?? estimated
 export const NetworkMetadataSchema = z.object({
   network: z.string().min(1),
   rawNetwork: z.string().min(1),
