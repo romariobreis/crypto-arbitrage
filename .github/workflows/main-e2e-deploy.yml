@@ -136,7 +136,14 @@ jobs:
           eval "$(ssh-agent -s)" >/dev/null
           printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' | ssh-add -
 
-          RAW_SCAN=$(ssh-keyscan -H -- "$VPS_HOST" 2>/dev/null)
+          RAW_SCAN=""
+          for attempt in 1 2 3; do
+            RAW_SCAN=$(ssh-keyscan -T 15 -H -- "$VPS_HOST" 2>/dev/null || true)
+            if [ -n "$RAW_SCAN" ]; then
+              break
+            fi
+            sleep 2
+          done
           if [ -z "$RAW_SCAN" ]; then
             echo "Failed to fetch SSH host key for $VPS_HOST"
             exit 1
