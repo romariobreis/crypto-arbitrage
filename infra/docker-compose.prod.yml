@@ -105,7 +105,7 @@ services:
       DEFAULT_TAKER_RATE: ${DEFAULT_TAKER_RATE:-0.001}
       DEFAULT_WITHDRAWAL_USD: ${DEFAULT_WITHDRAWAL_USD:-5.0}
       LOG_DIR: /var/log/arb
-      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
     volumes:
       - ${APP_LOGS_DIR:-../logs}:/var/log/arb
     networks:
@@ -144,7 +144,7 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
       INGESTION_MODE: live
       LOG_DIR: /var/log/arb
-      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
     volumes:
       - ${APP_LOGS_DIR:-../logs}:/var/log/arb
     networks:
@@ -196,7 +196,7 @@ services:
       CRYPTOCOM_API_KEY: ${CRYPTOCOM_API_KEY:-}
       CRYPTOCOM_API_SECRET: ${CRYPTOCOM_API_SECRET:-}
       LOG_DIR: /var/log/arb
-      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
     volumes:
       - ${APP_LOGS_DIR:-../logs}:/var/log/arb
     networks:
@@ -236,7 +236,7 @@ services:
       DEFAULT_WITHDRAWAL_USD: ${DEFAULT_WITHDRAWAL_USD:-5.0}
       ENABLE_SNAPSHOT_PERSISTENCE: ${ENABLE_SNAPSHOT_PERSISTENCE:-false}
       LOG_DIR: /var/log/arb
-      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-14}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
     volumes:
       - ${APP_LOGS_DIR:-../logs}:/var/log/arb
     networks:

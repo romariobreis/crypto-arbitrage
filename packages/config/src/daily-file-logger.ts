@@ -2,7 +2,7 @@ import { createWriteStream, mkdirSync, readdirSync, unlinkSync, type WriteStream
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
-const DEFAULT_RETENTION_DAYS = 14;
+const DEFAULT_RETENTION_DAYS = 30;
 const MS_PER_DAY = 86_400_000;
 const ESC = String.fromCharCode(0x1b);
 const BEL = String.fromCharCode(0x07);

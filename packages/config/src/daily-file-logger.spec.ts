@@ -333,14 +333,14 @@ describe('attachDailyFileLogging', () => {
   });
 
   it.each(['invalid', '0', '-3', ''])(
-    'falls back to 14-day retention when LOG_RETENTION_DAYS is %j',
+    'falls back to 30-day retention when LOG_RETENTION_DAYS is %j',
     async (rawRetention) => {
       const today = new Date();
-      const day13 = utcDateOffset(today, -13);
-      const day15 = utcDateOffset(today, -15);
+      const day29 = utcDateOffset(today, -29);
+      const day31 = utcDateOffset(today, -31);
       const subDir = path.join(tempDir, `case-${rawRetention || 'empty'}`);
-      const keepPath = path.join(subDir, `api-${day13}.log`);
-      const prunePath = path.join(subDir, `api-${day15}.log`);
+      const keepPath = path.join(subDir, `api-${day29}.log`);
+      const prunePath = path.join(subDir, `api-${day31}.log`);
 
       const seedWriter = new DailyFileLogWriter({ service: 'api', logDir: subDir });
       seedWriter.dispose();

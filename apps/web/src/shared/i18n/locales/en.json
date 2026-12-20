@@ -61,7 +61,6 @@
     "disconnected": "Disconnected",
     "lastUpdate": "Last {{time}}",
     "usdtBrl": "USDT/BRL",
-    "refreshNow": "Refresh now",
     "prefsError": "Could not save your preferences. Changes may not persist.",
     "dismiss": "Dismiss",
     "sse": {
