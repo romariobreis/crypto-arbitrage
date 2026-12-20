@@ -89,25 +89,28 @@ describe('redactSecrets', () => {
   });
 
   it.each([
-    ['ok-access-key', 'okk1'],
-    ['ok-access-sign', 'oks1'],
-    ['ok-access-passphrase', 'okp1'],
-    ['x-bapi-api-key', 'bk1'],
-    ['x-bapi-sign', 'bs1'],
-    ['cb-access-key', 'ck1'],
-    ['cb-access-sign', 'cs1'],
-    ['cb-access-passphrase', 'cp1'],
-    ['kc-api-key', 'kk1'],
-    ['kc-api-sign', 'ks1'],
-    ['kc-api-passphrase', 'kp1'],
-    ['x-mbx-apikey', 'mbx1'],
-    ['x-mexc-apikey', 'mexc1'],
-    ['api-sign', 'krsign1'],
-    ['access-key', 'bgkey1'],
-    ['access-sign', 'bgsign1'],
-    ['access-passphrase', 'bgpass1'],
-    ['proxy-authorization', 'Basic proxyCred123'],
-  ])('redacts %s auth header on its own line', (header, value) => {
+    ['ok-access-key', 'okk1 extra'],
+    ['ok-access-sign', 'oks1 extra'],
+    ['ok-access-passphrase', 'okp1, extra;part'],
+    ['x-bapi-api-key', 'bk1 extra'],
+    ['x-bapi-sign', 'bs1 extra'],
+    ['cb-access-key', 'ck1 extra'],
+    ['cb-access-sign', 'cs1 extra'],
+    ['cb-access-passphrase', 'cp1 extra'],
+    ['kc-api-key', 'kk1 extra'],
+    ['kc-api-sign', 'ks1 extra'],
+    ['kc-api-passphrase', 'kp1 extra'],
+    ['x-mbx-apikey', 'mbx1 extra'],
+    ['x-mexc-apikey', 'mexc1 extra'],
+    ['x-api-key', 'xak1 extra'],
+    ['api-key', 'ak1 part2'],
+    ['api-sign', 'krsign1 extra'],
+    ['access-key', 'bgkey1 extra'],
+    ['access-sign', 'bgsign1 extra'],
+    ['access-passphrase', 'bgpass1 extra'],
+    ['SIGN', 'gateSign1 extra'],
+    ['proxy-authorization', 'Digest proxyCred123 extra'],
+  ])('redacts %s auth header with multi-token value', (header, value) => {
     const redacted = redactSecrets(`${header}: ${value}`);
     expect(redacted).toBe(`${header}: [REDACTED]`);
     expect(redacted).not.toContain(value);
@@ -186,6 +189,79 @@ describe('redactSecrets', () => {
 
     expect(elapsedMs).toBeLessThan(200);
     expect(result).toBe(payload);
+  });
+
+  it('preserves trailing backslash closing quote in escaped and double-escaped JSON', () => {
+    const nestedTrailing = JSON.stringify({
+      reason: JSON.stringify({ api_key: 'abc\\', note: 'keep' }),
+    });
+    const redactedNested = redactSecrets(nestedTrailing);
+    expect(redactedNested).not.toContain('abc');
+    expect(redactedNested).toContain('\\"note\\":\\"keep\\"');
+
+    const doubleEscaped =
+      '{\\\\\\"secret\\\\\\":\\\\\\"topSec123\\\\\\",\\\\\\"note\\\\\\":\\\\\\"keep\\\\\\"}';
+    const redactedDouble = redactSecrets(doubleEscaped);
+    expect(redactedDouble).not.toContain('topSec123');
+    expect(redactedDouble).toContain('\\\\\\"secret\\\\\\":\\\\\\"[REDACTED]\\\\\\"');
+    expect(redactedDouble).toContain('\\\\\\"note\\\\\\":\\\\\\"keep\\\\\\"');
+  });
+
+  it('avoids exponential and quadratic ReDoS across all secret regexes', () => {
+    const cases: Array<[string, string, number]> = [
+      ['escaped json backslashes', '\\"secret\\":\\"' + '\\'.repeat(40) + 'X', 50],
+      ['long identifier', 'a'.repeat(20000) + '!', 100],
+      ['long url-like string', '://' + 'a'.repeat(20000) + ':' + 'b'.repeat(20000), 100],
+      ['cookie spaces', 'Cookie: a' + ' '.repeat(20000) + 'b', 100],
+      ['authorization spaces', 'Authorization: a' + ' '.repeat(20000) + 'b', 100],
+    ];
+
+    for (const [, payload, budgetMs] of cases) {
+      const start = performance.now();
+      redactSecrets(payload);
+      expect(performance.now() - start).toBeLessThan(budgetMs);
+    }
+  });
+
+  it('does not eat JSON delimiters with Bearer/Basic and avoids false positive plain English basic', () => {
+    expect(redactSecrets('{"auth":"Bearer tok123","note":"keep"}')).toBe(
+      '{"auth":"Bearer [REDACTED]","note":"keep"}',
+    );
+    expect(redactSecrets('{"auth":"Basic dXNlcjpw","note":"keep"}')).toBe(
+      '{"auth":"Basic [REDACTED]","note":"keep"}',
+    );
+    expect(redactSecrets('basic validation failed')).toBe('basic validation failed');
+    expect(redactSecrets('Authorization: Basic dXNlcjpw')).toBe('Authorization: [REDACTED]');
+  });
+
+  it('redacts opposite/escaped quotes, URL passwords with /?#, JSON arrays, single-quoted dicts, extra keys, and double-encoded params', () => {
+    expect(redactSecrets(`api_key="a'b\\"c" secret='d"e\\'f'`)).toBe(
+      `api_key="[REDACTED]" secret='[REDACTED]'`,
+    );
+    expect(redactSecrets('https://user:p/a?b#c@example.com/path')).toBe(
+      'https://[REDACTED]@example.com/path',
+    );
+    expect(redactSecrets('{"Set-Cookie":["sid=FAKE1; HttpOnly"]}')).toBe(
+      '{"Set-Cookie":["[REDACTED]"]}',
+    );
+    expect(redactSecrets('{"ok-access-key":["FAKE_KEY"]}')).toBe(
+      '{"ok-access-key":["[REDACTED]"]}',
+    );
+    expect(redactSecrets(`{'apiKey': 'secret123', 'note': 'keep'}`)).toBe(
+      `{'apiKey': '[REDACTED]', 'note': 'keep'}`,
+    );
+    expect(redactSecrets('ok-access-passphrase: my,pass;word | cause: ETIMEDOUT')).toBe(
+      'ok-access-passphrase: [REDACTED] | cause: ETIMEDOUT',
+    );
+    expect(redactSecrets('sign=gate456 session_id=sess789 csrf=csrf012 csrf_token=ctok345')).toBe(
+      'sign=[REDACTED] session_id=[REDACTED] csrf=[REDACTED] csrf_token=[REDACTED]',
+    );
+    expect(redactSecrets('cb?api_key%253DQENC2%2526signature%253DSIG2%2526ok=1')).toBe(
+      'cb?api_key%253D[REDACTED]%2526signature%253D[REDACTED]%2526ok=1',
+    );
+    expect(redactSecrets('{"token":[\'singleTok\',"doubleTok"]}')).toBe(
+      '{"token":[\'[REDACTED]\',"[REDACTED]"]}',
+    );
   });
 });
 

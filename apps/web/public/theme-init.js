@@ -19,7 +19,7 @@
     theme = 'dark';
   }
 
-  var colorScheme = theme === 'light' ? 'light only' : 'dark';
+  var colorScheme = theme === 'light' ? 'only light' : 'dark';
   var themeColor = theme === 'light' ? '#f4f5f7' : '#090a0d';
 
   document.documentElement.dataset.theme = theme;

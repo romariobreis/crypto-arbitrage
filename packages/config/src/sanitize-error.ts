@@ -4,7 +4,8 @@ const DEFAULT_MAX_LENGTH = 200;
 const MAX_AGGREGATE_ERRORS = 5;
 const MAX_DEPTH = 10;
 const CAUSE_SEPARATOR = ' | cause: ';
-const URL_REGEX = /(?:https?|wss?|postgres(?:ql)?|rediss?):\/\/\S+/gi;
+const URL_REGEX =
+  /(?:https?|wss?|postgres(?:ql)?|rediss?|mongodb(?:\+srv)?|amqps?|mysql|mariadb|s?ftp):\/\/[^\s"',;}\\]+/gi;
 
 export interface SanitizeErrorOptions {
   secrets?: readonly (string | undefined)[];
@@ -35,12 +36,11 @@ function normalizeSecrets(secrets?: readonly (string | undefined)[]): readonly s
       filtered.push(s);
     }
   }
-  return filtered;
+  return filtered.sort((a, b) => b.length - a.length);
 }
 
 function redactAndNormalize(raw: string, secrets: readonly string[]): string {
-  let out = stripAnsi(raw).replace(URL_REGEX, '[url]');
-  out = redactSecrets(out);
+  let out = redactSecrets(stripAnsi(raw)).replace(URL_REGEX, '[url]');
   for (const secret of secrets) {
     out = out.replaceAll(secret, '[redacted]');
   }
@@ -180,7 +180,9 @@ function extractMessageParts(
 
 export function sanitizeErrorMessage(err: unknown, options?: SanitizeErrorOptions): string {
   const maxLength =
-    options?.maxLength !== undefined && Number.isFinite(options.maxLength) && options.maxLength > 0
+    options?.maxLength !== undefined &&
+    Number.isFinite(options.maxLength) &&
+    Math.floor(options.maxLength) >= 1
       ? Math.floor(options.maxLength)
       : DEFAULT_MAX_LENGTH;
   const secrets = normalizeSecrets(options?.secrets);

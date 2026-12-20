@@ -12,32 +12,43 @@ const CONTROL_CHAR_REGEX = new RegExp(
   `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x08)}${String.fromCharCode(0x0b)}${String.fromCharCode(0x0c)}${String.fromCharCode(0x0e)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}]`,
   'g',
 );
-const BEARER_SECRET_REGEX = /Bearer\s+\S+/gi;
-const BASIC_SECRET_REGEX = /Basic\s+\S+/gi;
-const URL_CREDENTIALS_REGEX = /:\/\/[^/\s:@]*:[^\s@/?#]+@/g;
+const BEARER_SECRET_REGEX = /\bBearer\s+[^\s"',;}\\]+/gi;
+const BASIC_SECRET_REGEX = /\bBasic\s+(?:[A-Za-z0-9+/]{4,}={0,2})(?=[\s"',;}\\]|$)/g;
+const URL_CREDENTIALS_REGEX = /:\/\/[^/\s:@]*:(?:(?!:\/\/)[^\s@])+@/g;
 const EXCHANGE_AUTH_HEADERS =
-  'ok-access-key|ok-access-sign|ok-access-passphrase|x-bapi-api-key|x-bapi-sign|cb-access-key|cb-access-sign|cb-access-passphrase|kc-api-key|kc-api-sign|kc-api-passphrase|x-mbx-apikey|x-mexc-apikey|api-sign|access-key|access-sign|access-passphrase';
+  'ok-access-key|ok-access-sign|ok-access-passphrase|x-bapi-api-key|x-bapi-sign|cb-access-key|cb-access-sign|cb-access-passphrase|kc-api-key|kc-api-sign|kc-api-passphrase|x-mbx-apikey|x-mexc-apikey|x-api-key|api-key|api-sign|access-key|access-sign|access-passphrase|sign';
 const SECRET_KEYS =
-  '[a-z0-9_-]*(?:api[_-]?key|apikey|secret|token|password|passwd|pwd|passphrase|private[_-]?key|signature|sig|authorization|cookie)';
+  '[a-z0-9_-]*(?:api[_-]?key|apikey|secret|token|password|passwd|pwd|passphrase|private[_-]?key|signature|sig|authorization|cookie|session[_-]?id|csrf(?:[_-]?token)?)';
+const ALL_SECRET_KEYS = `${SECRET_KEYS}|${EXCHANGE_AUTH_HEADERS}`;
+const LIT_BS = '\\\\';
+const DOUBLE_ESCAPED_JSON_SECRET_REGEX = new RegExp(
+  `(${LIT_BS.repeat(3)}"(?:${ALL_SECRET_KEYS})${LIT_BS.repeat(3)}"\\s*:\\s*${LIT_BS.repeat(3)}")((?:${LIT_BS.repeat(8)}|${LIT_BS.repeat(7)}"|${LIT_BS.repeat(4)}(?![\\\\"])|${LIT_BS.repeat(2)}(?![\\\\"])|${LIT_BS}(?![\\\\"])|[^"\\\\])+)(${LIT_BS.repeat(3)}")`,
+  'gi',
+);
 const ESCAPED_JSON_SECRET_REGEX = new RegExp(
-  `(\\\\"(?:${SECRET_KEYS}|${EXCHANGE_AUTH_HEADERS})\\\\"\\s*:\\s*\\\\")((?:\\\\\\\\\\\\"|\\\\\\\\|\\\\(?!")|[^"\\\\])+)(\\\\")`,
+  `(${LIT_BS}"(?:${ALL_SECRET_KEYS})${LIT_BS}"\\s*:\\s*${LIT_BS}")((?:${LIT_BS.repeat(4)}|${LIT_BS.repeat(3)}"|${LIT_BS.repeat(2)}(?![\\\\"])|${LIT_BS}(?![\\\\"])|[^"\\\\])+)(${LIT_BS}")`,
+  'gi',
+);
+const JSON_ARRAY_SECRET_REGEX = new RegExp(
+  `(["'](?:${ALL_SECRET_KEYS})["']\\s*:\\s*\\[)((?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\]])*)(\\])`,
   'gi',
 );
 const JSON_SECRET_REGEX = new RegExp(
-  `("(?:${SECRET_KEYS}|${EXCHANGE_AUTH_HEADERS})"\\s*:\\s*")((?:\\\\.|[^"\\\\])+)(")`,
+  `((["'])(?:${ALL_SECRET_KEYS})\\2\\s*:\\s*)(["'])((?:\\\\.|(?!\\3)[^\\\\])+)\\3`,
   'gi',
 );
-const COOKIE_HEADER_REGEX = /(\b(?:set-)?cookie\s*:\s*)(?:(?!\s*\|\s*cause:)[^\r\n])+/gi;
+const COOKIE_HEADER_REGEX = /(\b(?:set-)?cookie\s*:\s*)(?:(?! \| cause:)[^\r\n])+/gi;
 const HEADER_SECRET_REGEX = new RegExp(
-  `(\\b(?:proxy-authorization|authorization|${EXCHANGE_AUTH_HEADERS})\\s*:\\s*)(?:(?!\\s*\\|\\s*cause:)[^\\r\\n,;}])+`,
+  `(\\b(?:proxy-authorization|authorization|${EXCHANGE_AUTH_HEADERS})\\s*:\\s*)(?:(?! \\| cause:)[^\\r\\n}])+`,
   'gi',
 );
+const KV_BOUNDARY = '(?:(?<![a-z0-9_-])|(?<=%26)|(?<=%2526))';
 const KV_QUOTED_SECRET_REGEX = new RegExp(
-  `((?:${SECRET_KEYS}|${EXCHANGE_AUTH_HEADERS})(?:\\s*[:=]\\s*|%3D))(["'])([^"']+)\\2`,
+  `(${KV_BOUNDARY}(?:${ALL_SECRET_KEYS})(?:\\s*[:=]\\s*|%(?:25)?3D))(["'])((?:\\\\.|(?!\\2)[^\\\\])+)\\2`,
   'gi',
 );
 const KV_SECRET_REGEX = new RegExp(
-  `((?:${SECRET_KEYS}|${EXCHANGE_AUTH_HEADERS})(?:\\s*[:=]\\s*|%3D))(?!["'])(?:(?!%26)[^\\s&"';,}])+`,
+  `(${KV_BOUNDARY}(?:${ALL_SECRET_KEYS})(?:\\s*[:=]\\s*|%(?:25)?3D))(?!["'])(?:(?!%(?:25)?26)[^\\s&"';,}])+`,
   'gi',
 );
 
@@ -53,8 +64,15 @@ export function redactSecrets(text: string): string {
     .replace(BEARER_SECRET_REGEX, 'Bearer [REDACTED]')
     .replace(BASIC_SECRET_REGEX, 'Basic [REDACTED]')
     .replace(URL_CREDENTIALS_REGEX, '://[REDACTED]@')
+    .replace(DOUBLE_ESCAPED_JSON_SECRET_REGEX, '$1[REDACTED]$3')
     .replace(ESCAPED_JSON_SECRET_REGEX, '$1[REDACTED]$3')
-    .replace(JSON_SECRET_REGEX, '$1[REDACTED]$3')
+    .replace(JSON_ARRAY_SECRET_REGEX, (_match, prefix: string, body: string, suffix: string) => {
+      const redactedBody = body.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (item) =>
+        item[0] === "'" ? "'[REDACTED]'" : '"[REDACTED]"',
+      );
+      return `${prefix}${redactedBody}${suffix}`;
+    })
+    .replace(JSON_SECRET_REGEX, '$1$3[REDACTED]$3')
     .replace(COOKIE_HEADER_REGEX, '$1[REDACTED]')
     .replace(HEADER_SECRET_REGEX, '$1[REDACTED]')
     .replace(KV_QUOTED_SECRET_REGEX, '$1$2[REDACTED]$2')

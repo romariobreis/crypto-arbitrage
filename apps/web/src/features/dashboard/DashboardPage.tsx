@@ -25,7 +25,8 @@ const FAVORITE_OPPORTUNITY_RE = /^[A-Z0-9]+-[A-Z0-9]+:([a-z0-9_]+):([a-z0-9_]+)$
 const MAX_FAVORITE_LENGTH = 64;
 const MAX_FAVORITE_PAIRS = 100;
 
-function isValidFavoriteOpportunityId(entry: string): boolean {
+function isValidFavoriteOpportunityId(entry: unknown): entry is string {
+  if (typeof entry !== 'string') return false;
   if (entry.length > MAX_FAVORITE_LENGTH) return false;
   const match = FAVORITE_OPPORTUNITY_RE.exec(entry);
   if (!match) return false;
@@ -314,9 +315,14 @@ export function DashboardPage() {
     [activeRouteKeyString],
   );
 
+  const safeFavoritePairs = useMemo(
+    () => favoritePairs.filter((p): p is string => typeof p === 'string'),
+    [favoritePairs],
+  );
+
   const { filteredItems, kpis, bestPair } = useMemo(() => {
     const disabledSet = new Set(disabledRoutes);
-    const favSet = new Set(favoritePairs.map((p) => p.toUpperCase()));
+    const favSet = new Set(safeFavoritePairs.map((p) => p.toUpperCase()));
     const searchUpper = search.trim().toUpperCase();
 
     const minLiq = (o: (typeof opportunities)[number]) => {
@@ -390,7 +396,7 @@ export function DashboardPage() {
   }, [
     opportunities,
     disabledRoutes,
-    favoritePairs,
+    safeFavoritePairs,
     search,
     spreadMin,
     volumeMin,
@@ -530,7 +536,7 @@ export function DashboardPage() {
 
         <OpportunitiesTable
           items={filteredItems}
-          favoritePairs={favoritePairs}
+          favoritePairs={safeFavoritePairs}
           newIds={newIds}
           sortBy={sortBy}
           sortDir={sortDir}

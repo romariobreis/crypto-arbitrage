@@ -483,4 +483,158 @@ describe('ExchangeIngestionOrchestrator', () => {
     expect(longMsg.length).toBeLessThanOrEqual(200);
     expect(longMsg.endsWith('...')).toBe(true);
   });
+
+  it('redacts URLs and secrets across primary start, WS batch, health report, REST fallback, and REST publish catch paths', async () => {
+    const { clock, advance } = createFakeClock(1_000);
+    const logger = {
+      debug: vi.fn(),
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+    };
+
+    const assertSanitized = (raw: unknown) => {
+      const msg = String(raw);
+      expect(msg).toContain('[url]');
+      expect(msg).toContain('[REDACTED]');
+      expect(msg).not.toContain('https://');
+      expect(msg).not.toContain('secret-api-key');
+      expect(msg).not.toContain('secret-bearer-token');
+    };
+
+    const makeSecretError = (label: string) =>
+      new Error(
+        `${label} GET https://api.exchange.example/v1/private?apiKey=secret-api-key Authorization: Bearer secret-bearer-token`,
+      );
+
+    // 1. start() primary error
+    const failingPrimary: MarketDataSourcePort = {
+      exchange: 'kraken',
+      start: async () => {
+        throw makeSecretError('primary start');
+      },
+      stop: async () => {},
+      getLastTickAtMs: () => null,
+    };
+
+    // Healthy exchange for paths 2–6
+    let wsCallback: ((tick: NormalizedTickEvent) => void) | null = null;
+    const primary: MarketDataSourcePort = {
+      exchange: 'binance',
+      start: async (onTick) => {
+        wsCallback = onTick;
+      },
+      stop: async () => {},
+      getLastTickAtMs: () => null,
+      getWsState: () => 'disconnected',
+    };
+
+    let ccxtShouldFail = true;
+    let directShouldFail = true;
+    const ccxtFallback: RestFallbackPort = {
+      exchange: 'binance',
+      fetchAllTickers: async () => {
+        if (ccxtShouldFail) {
+          throw makeSecretError('ccxt fallback');
+        }
+        return {
+          ticks: [makeTick('binance', 'ccxt_rest_fallback', clock.nowMs())],
+          latencyMs: 20,
+        };
+      },
+    };
+
+    const directFallback: RestFallbackPort = {
+      exchange: 'binance',
+      fetchAllTickers: async () => {
+        if (directShouldFail) {
+          throw makeSecretError('direct fallback');
+        }
+        return {
+          ticks: [makeTick('binance', 'direct_rest_fallback', clock.nowMs())],
+          latencyMs: 30,
+        };
+      },
+    };
+
+    const orchestrator = new ExchangeIngestionOrchestrator({
+      bundles: [
+        { exchange: 'kraken', primary: failingPrimary },
+        { exchange: 'binance', primary, ccxtFallback, directFallback },
+      ],
+      publisher: {
+        publishTick: async () => {},
+        publishBatch: async () => {
+          throw makeSecretError('publish batch');
+        },
+        close: async () => {},
+      },
+      healthReporter: {
+        reportHealth: async () => {
+          throw makeSecretError('health report');
+        },
+      },
+      clock,
+      logger,
+      options: {
+        checkIntervalMs: 60_000,
+        volumeRefreshIntervalMs: 60_000,
+        failoverConfig: {
+          staleAfterMs: 15_000,
+          downAfterMs: 30_000,
+          ccxtConsecutiveFailuresThreshold: 1,
+        },
+      },
+    });
+
+    await orchestrator.start();
+
+    // 2. flushWsBatch() publisher error
+    wsCallback!(makeTick('binance', 'ws_direct', clock.nowMs()));
+    await orchestrator.flushWsBatch();
+
+    // 3, 4, 5. runHealthAndFailoverTick(): CCXT fallback error, direct fallback error, health reporter error
+    advance(16_000);
+    await orchestrator.runHealthAndFailoverTick();
+
+    // 6. REST tick publish error (both fallbacks return ticks, publisher throws)
+    ccxtShouldFail = false;
+    directShouldFail = false;
+    advance(5_000);
+    await orchestrator.runHealthAndFailoverTick();
+
+    await orchestrator.stop();
+
+    const primaryStartCall = logger.error.mock.calls.find(
+      (c) => c[0] === 'Failed to start primary data source',
+    );
+    expect(primaryStartCall).toBeDefined();
+    assertSanitized(primaryStartCall?.[1]?.error);
+
+    const wsBatchCall = logger.warn.mock.calls.find(
+      (c) => c[0] === 'Failed to publish primary tick batch',
+    );
+    expect(wsBatchCall).toBeDefined();
+    assertSanitized(wsBatchCall?.[1]?.error);
+
+    const healthCall = logger.warn.mock.calls.find(
+      (c) => c[0] === 'Failed to report exchange health',
+    );
+    expect(healthCall).toBeDefined();
+    assertSanitized(healthCall?.[1]?.error);
+
+    const ccxtCall = logger.warn.mock.calls.find((c) => c[0] === 'CCXT REST fallback failed');
+    expect(ccxtCall).toBeDefined();
+    assertSanitized(ccxtCall?.[1]?.error);
+
+    const directCall = logger.warn.mock.calls.find((c) => c[0] === 'Direct REST fallback failed');
+    expect(directCall).toBeDefined();
+    assertSanitized(directCall?.[1]?.error);
+
+    const restPublishCall = logger.warn.mock.calls.find(
+      (c) => c[0] === 'Failed to publish REST fallback ticks',
+    );
+    expect(restPublishCall).toBeDefined();
+    assertSanitized(restPublishCall?.[1]?.error);
+  });
 });

@@ -35,7 +35,7 @@ function setMetaContent(name: string, content: string): void {
 
 function updateDocumentTheme(theme: ThemeMode): void {
   if (typeof document === 'undefined') return;
-  const colorScheme = theme === 'light' ? 'light only' : 'dark';
+  const colorScheme = theme === 'light' ? 'only light' : 'dark';
   const themeColor = theme === 'light' ? '#f4f5f7' : '#090a0d';
 
   document.documentElement.dataset.theme = theme;
@@ -60,9 +60,17 @@ export function applyThemeToDocument(theme: ThemeMode): void {
 }
 
 function handleStorageEvent(event: StorageEvent): void {
+  if (event.storageArea !== window.localStorage) return;
   if (event.key !== THEME_STORAGE_KEY && event.key !== null) return;
-  const next: ThemeMode =
-    event.newValue === 'light' || event.newValue === 'dark' ? event.newValue : 'dark';
+  if (
+    event.key === THEME_STORAGE_KEY &&
+    event.newValue !== 'light' &&
+    event.newValue !== 'dark' &&
+    event.newValue !== null
+  ) {
+    return;
+  }
+  const next: ThemeMode = event.newValue === 'light' ? 'light' : 'dark';
   if (next === currentTheme) return;
   currentTheme = next;
   updateDocumentTheme(next);

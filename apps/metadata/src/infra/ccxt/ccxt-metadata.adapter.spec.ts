@@ -1345,6 +1345,26 @@ describe('CcxtMetadataAdapter', () => {
     );
   });
 
+  it('maps gateio to gate exchange with credentials and spot options in defaultCcxtFactory', () => {
+    const client = defaultCcxtFactory('gateio', { apiKey: 'k', secret: 's' }) as unknown as {
+      id?: string;
+      apiKey?: string;
+      secret?: string;
+      timeout?: number;
+      options?: {
+        defaultType?: string;
+        fetchMarkets?: { types?: string[] };
+      };
+    };
+
+    expect(client.id).toBe('gate');
+    expect(client.apiKey).toBe('k');
+    expect(client.secret).toBe('s');
+    expect(client.timeout).toBe(12000);
+    expect(client.options?.defaultType).toBe('spot');
+    expect(client.options?.fetchMarkets?.types).toEqual(['spot']);
+  });
+
   it('sanitizes fetchCurrencies rejection without leaking URLs or secrets', async () => {
     const adapter = new CcxtMetadataAdapter(
       new NetworkNormalizerService(),
@@ -1374,6 +1394,8 @@ describe('CcxtMetadataAdapter', () => {
     expect(thrown).toBeInstanceOf(Error);
     const msg = (thrown as Error).message;
     expect(msg).toContain('[url]');
+    expect(msg).toContain('| cause:');
+    expect(msg).toContain('[redacted]');
     expect(msg).not.toContain('https://');
     expect(msg).not.toContain('top-secret-8888');
     expect(msg).not.toContain('top-key-9999');

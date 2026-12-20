@@ -581,4 +581,97 @@ describe('SyncExchangeMetadataUseCase', () => {
     expect(binance?.error).toContain('(+2 more)');
     expect(okx?.error).toBe('[ECONNRESET]');
   });
+
+  it('redacts URLs and secrets in Redis rehydration, Postgres persist, and Redis cache set catch paths', async () => {
+    const baseMs = 80_000_000;
+    const { clock, setNow } = createFakeClock(baseMs);
+    const { repository, cache } = createInMemoryStores();
+    const fallback = new ConservativeFallbackTable();
+    const logger = createNoopLogger();
+
+    const assertSanitized = (raw: unknown) => {
+      const msg = String(raw);
+      expect(msg).toContain('[url]');
+      expect(msg).toContain('[REDACTED]');
+      expect(msg).not.toContain('https://');
+      expect(msg).not.toContain('secret-api-key');
+      expect(msg).not.toContain('secret-bearer-token');
+    };
+
+    const makeSecretError = (label: string) =>
+      new Error(
+        `${label} https://internal.example/db?apiKey=secret-api-key Authorization: Bearer secret-bearer-token`,
+      );
+
+    // Seed Postgres for gateio so Redis rehydration runs when fetch fails
+    await repository.upsertExchangeMetadata('gateio', [
+      makeSnapshot('gateio', 'ETH', baseMs, false),
+    ]);
+
+    const originalUpsert = repository.upsertExchangeMetadata;
+    repository.upsertExchangeMetadata = vi.fn(async (exchange, snapshots) => {
+      if (exchange === 'binance') {
+        throw makeSecretError('postgres persist');
+      }
+      await originalUpsert(exchange, snapshots);
+    });
+
+    const originalCacheSet = cache.setExchangeMetadata;
+    cache.setExchangeMetadata = vi.fn(async (exchange, snapshots) => {
+      if (exchange === 'gateio') {
+        throw makeSecretError('redis rehydrate');
+      }
+      if (exchange === 'okx') {
+        throw makeSecretError('redis cache set');
+      }
+      await originalCacheSet(exchange, snapshots);
+    });
+
+    setNow(baseMs + 10 * 60 * 1000);
+    const source: ExchangeMetadataSourcePort = {
+      fetchExchangeMetadata: vi.fn(async (exchange) => {
+        if (exchange === 'gateio') {
+          return [];
+        }
+        return [makeSnapshot(exchange, 'USDT', clock.nowMs())];
+      }),
+    };
+
+    const useCase = new SyncExchangeMetadataUseCase(
+      source,
+      repository,
+      cache,
+      fallback,
+      clock,
+      logger,
+      { exchanges: ['gateio', 'binance', 'okx'] },
+    );
+
+    const summary = await useCase.execute();
+    expect(summary.preservedCount).toBe(1);
+    expect(summary.liveCount).toBe(2);
+
+    const errorCalls = (logger.error as ReturnType<typeof vi.fn>).mock.calls;
+
+    const rehydrateCall = errorCalls.find(
+      (c) => c[0] === 'Failed to rehydrate preserved metadata in Redis cache',
+    );
+    expect(rehydrateCall).toBeDefined();
+    expect(rehydrateCall?.[1]?.exchange).toBe('gateio');
+    assertSanitized(rehydrateCall?.[1]?.error);
+
+    const persistCall = errorCalls.find(
+      (c) => c[0] === 'Failed to persist exchange metadata in Postgres',
+    );
+    expect(persistCall).toBeDefined();
+    expect(persistCall?.[1]?.exchange).toBe('binance');
+    assertSanitized(persistCall?.[1]?.error);
+
+    const cacheSetCall = errorCalls.find(
+      (c) => c[0] === 'Failed to cache exchange metadata in Redis',
+    );
+    expect(cacheSetCall).toBeDefined();
+    expect(cacheSetCall?.[1]?.exchange).toBe('okx');
+    assertSanitized(cacheSetCall?.[1]?.error);
+  });
 });

@@ -625,12 +625,14 @@ describe('Dashboard components & SSE stream hook', () => {
     expect(screen.queryByTestId('opportunity-row-ENS-USDT')).not.toBeInTheDocument();
   });
 
-  it('strips corrupted favorite entries containing colons on toggle', async () => {
+  it('strips corrupted favorite entries on toggle (length boundary, invalid sell, non-string, dedupe, cap 100)', async () => {
     const encoder = new TextEncoder();
     let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
     const patchedBodies: Array<{ favoritePairs?: string[] }> = [];
-    const overlongEntry = `${'A'.repeat(55)}-USDT:okx:gateio`;
-    expect(overlongEntry.length).toBeGreaterThan(64);
+    const len64Entry = `${'A'.repeat(48)}-USDT:okx:gateio`;
+    const len65Entry = `${'A'.repeat(49)}-USDT:okx:gateio`;
+    expect(len64Entry).toHaveLength(64);
+    expect(len65Entry).toHaveLength(65);
 
     let savedPrefs = {
       theme: 'dark',
@@ -640,7 +642,13 @@ describe('Dashboard components & SSE stream hook', () => {
         'ENS-USDT:okx',
         'ENS-USDT:okx:okx',
         'ENS-USDT:unknown:binance',
-        overlongEntry,
+        'ENS-USDT:binance:unknown',
+        len65Entry,
+        null as unknown as string,
+        123 as unknown as string,
+        {} as unknown as string,
+        len64Entry,
+        'BTC-USDT:okx:gateio',
         'BTC-USDT:okx:gateio',
       ] as string[],
     };
@@ -690,7 +698,7 @@ describe('Dashboard components & SSE stream hook', () => {
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-    render(
+    const { unmount } = render(
       <I18nextProvider i18n={i18n}>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
@@ -729,9 +737,65 @@ describe('Dashboard components & SSE stream hook', () => {
 
     await waitFor(() => {
       expect(patchedBodies[0]).toEqual({
-        favoritePairs: ['BTC-USDT:okx:gateio', 'ENS-USDT:okx:gateio'],
+        favoritePairs: [len64Entry, 'BTC-USDT:okx:gateio', 'ENS-USDT:okx:gateio'],
       });
     });
+
+    unmount();
+
+    // Verify cap of 100 entries on adding a new favorite
+    const fullFavorites = Array.from({ length: 100 }, (_, i) => `TOKEN${i}-USDT:okx:gateio`);
+    savedPrefs = {
+      theme: 'dark',
+      locale: 'pt-BR',
+      disabledRoutes: [],
+      favoritePairs: fullFavorites,
+    };
+    patchedBodies.length = 0;
+    streamController = null;
+
+    const queryClient2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={queryClient2}>
+          <AuthProvider>
+            <MemoryRouter>
+              <DashboardPage />
+            </MemoryRouter>
+          </AuthProvider>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(streamController).not.toBeNull();
+    });
+
+    act(() => {
+      streamController!.enqueue(
+        encoder.encode(
+          `event: snapshot\ndata: ${JSON.stringify([
+            makeOpp({
+              id: 'ENS-USDT:okx:gateio',
+              pair: 'ENS-USDT',
+              buyExchange: 'okx',
+              sellExchange: 'gateio',
+            }),
+          ])}\n\n`,
+        ),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('opportunity-row-ENS-USDT')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByLabelText('Favoritar ENS-USDT (OKX → Gate.io)'));
+
+    await waitFor(() => {
+      expect(patchedBodies[0]?.favoritePairs).toHaveLength(100);
+    });
+    expect(patchedBodies[0]?.favoritePairs).not.toContain('ENS-USDT:okx:gateio');
   });
 
   it('caps SSE reconnect backoff at 16000ms after repeated failures', async () => {
