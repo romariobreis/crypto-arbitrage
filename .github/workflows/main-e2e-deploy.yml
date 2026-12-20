@@ -194,7 +194,9 @@ jobs:
               fi
             }
 
-            docker compose --env-file .env -f infra/docker-compose.prod.yml build </dev/null
+            for svc in api ingestion metadata arbitrage-engine web; do
+              docker compose --env-file .env -f infra/docker-compose.prod.yml build "$svc" </dev/null
+            done
             docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm -T api pnpm --filter @arb/database prisma:migrate:deploy </dev/null
             docker compose --env-file .env -f infra/docker-compose.prod.yml run --rm -T --no-deps --user root --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --entrypoint sh web -c 'find /data /config ! -type l \( ! -user 1000 -o ! -group 1000 \) -exec chown -h 1000:1000 {} +' </dev/null
             mkdir -p logs && chown 1000:1000 logs

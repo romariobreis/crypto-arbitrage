@@ -16,7 +16,14 @@ COPY apps/metadata/package.json ./apps/metadata/
 COPY apps/arbitrage-engine/package.json ./apps/arbitrage-engine/
 COPY apps/web/package.json ./apps/web/
 COPY e2e/package.json ./e2e/
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+  pnpm config set store-dir /pnpm/store \
+  && pnpm config set network-concurrency 4 \
+  && pnpm config set fetch-retries 5 \
+  && pnpm config set fetch-retry-mintimeout 5000 \
+  && pnpm config set fetch-retry-maxtimeout 60000 \
+  && pnpm config set fetch-timeout 120000 \
+  && pnpm install --frozen-lockfile
 
 ARG VITE_API_BASE_URL=""
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}

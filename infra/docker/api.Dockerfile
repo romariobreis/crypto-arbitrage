@@ -18,11 +18,19 @@ COPY apps/metadata/package.json ./apps/metadata/
 COPY apps/arbitrage-engine/package.json ./apps/arbitrage-engine/
 COPY apps/web/package.json ./apps/web/
 COPY e2e/package.json ./e2e/
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+  pnpm config set store-dir /pnpm/store \
+  && pnpm config set network-concurrency 4 \
+  && pnpm config set fetch-retries 5 \
+  && pnpm config set fetch-retry-mintimeout 5000 \
+  && pnpm config set fetch-retry-maxtimeout 60000 \
+  && pnpm config set fetch-timeout 120000 \
+  && pnpm install --frozen-lockfile
 
 COPY packages ./packages
 COPY apps ./apps
-RUN pnpm --filter @arb/domain build \
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+  pnpm --filter @arb/domain build \
   && pnpm --filter @arb/config build \
   && pnpm --filter @arb/contracts build \
   && pnpm --filter @arb/database build \
