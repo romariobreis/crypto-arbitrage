@@ -10,7 +10,9 @@ import {
 } from './daily-file-logger.js';
 
 function utcDateOffset(base: Date, daysOffset: number): string {
-  const ms = Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate()) + daysOffset * 86_400_000;
+  const ms =
+    Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate()) +
+    daysOffset * 86_400_000;
   return new Date(ms).toISOString().slice(0, 10);
 }
 
@@ -36,21 +38,33 @@ describe('redactSecrets', () => {
     const input = [
       'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def',
       'postgres://alice:s3cr3tPass@db.internal:5432/app',
+      'redis://:supersecret@redis:6379',
       'api_key=MYKEY123 api-key=OTHER secret=TOPSECRET token=TOK1 password=PW1 signature=SIG999',
-      'url?api_key=QKEY&signature=QSIG',
+      'url?api_key=QKEY&signature=QSIG&cookie=session123',
+      '{"apiKey":"abc123","passphrase":"p1","normal":"ok"}',
+      'Authorization: Basic xyz987',
     ].join('\n');
 
     const redacted = redactSecrets(input);
-    expect(redacted).toContain('Authorization: Bearer [REDACTED]');
+    expect(redacted).toContain('Authorization: [REDACTED]');
     expect(redacted).toContain('postgres://[REDACTED]@db.internal:5432/app');
+    expect(redacted).toContain('redis://[REDACTED]@redis:6379');
     expect(redacted).toContain('api_key=[REDACTED]');
     expect(redacted).toContain('signature=[REDACTED]');
+    expect(redacted).toContain('cookie=[REDACTED]');
+    expect(redacted).toContain('"apiKey":"[REDACTED]"');
+    expect(redacted).toContain('"passphrase":"[REDACTED]"');
+    expect(redacted).toContain('"normal":"ok"');
     expect(redacted).not.toContain('eyJhbGciOiJIUzI1NiJ9');
     expect(redacted).not.toContain('s3cr3tPass');
+    expect(redacted).not.toContain('supersecret');
     expect(redacted).not.toContain('MYKEY123');
     expect(redacted).not.toContain('SIG999');
     expect(redacted).not.toContain('QKEY');
     expect(redacted).not.toContain('QSIG');
+    expect(redacted).not.toContain('session123');
+    expect(redacted).not.toContain('abc123');
+    expect(redacted).not.toContain('xyz987');
   });
 });
 

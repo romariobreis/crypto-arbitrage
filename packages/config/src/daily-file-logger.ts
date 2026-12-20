@@ -13,8 +13,12 @@ const CONTROL_CHAR_REGEX = new RegExp(
   'g',
 );
 const BEARER_SECRET_REGEX = /Bearer\s+\S+/gi;
-const URL_CREDENTIALS_REGEX = /:\/\/[^/\s:@]+:[^/\s@]+@/g;
-const KV_SECRET_REGEX = /(api[_-]?key|secret|token|password|signature)=\S+/gi;
+const URL_CREDENTIALS_REGEX = /:\/\/[^/\s:@]*:[^\s@]+@/g;
+const KV_SECRET_REGEX =
+  /(api[_-]?key|apikey|secret|token|password|passphrase|signature|authorization|cookie)=[^\s&"';}]+/gi;
+const JSON_SECRET_REGEX =
+  /("(?:api[_-]?key|apikey|secret|token|password|passphrase|signature|authorization|cookie)"\s*:\s*")([^"]+)(")/gi;
+const HEADER_SECRET_REGEX = /(\b(?:authorization|cookie)\s*:\s*)([^\r\n,;}]+)/gi;
 
 export function stripAnsi(text: string): string {
   return text
@@ -27,6 +31,8 @@ export function redactSecrets(text: string): string {
   return text
     .replace(BEARER_SECRET_REGEX, 'Bearer [REDACTED]')
     .replace(URL_CREDENTIALS_REGEX, '://[REDACTED]@')
+    .replace(JSON_SECRET_REGEX, '$1[REDACTED]$3')
+    .replace(HEADER_SECRET_REGEX, '$1[REDACTED]')
     .replace(KV_SECRET_REGEX, '$1=[REDACTED]');
 }
 

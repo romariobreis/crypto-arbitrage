@@ -155,6 +155,16 @@ describe('NetProfitCalculator expired state & i18n', () => {
     expect(screen.getByTestId('calculator-status-card')).not.toHaveTextContent('OPERAÇÃO VIÁVEL');
     expect(screen.getByTestId('calculator-net-pct')).toHaveTextContent('—');
     expect(screen.getByTestId('calculator-net-usd')).toHaveTextContent('—');
+    // Breakdown rows must also mask stale cached numbers when expired.
+    expect(screen.getByText(i18n.t('detail.calculator.grossProfit')).nextSibling).toHaveTextContent(
+      '—',
+    );
+    expect(screen.getByText(i18n.t('detail.calculator.tradeFees')).nextSibling).toHaveTextContent(
+      '—',
+    );
+    expect(screen.getByText(i18n.t('detail.calculator.totalCost')).nextSibling).toHaveTextContent(
+      '—',
+    );
     expect(screen.getByRole('link', { name: i18n.t('detail.back') })).toHaveAttribute('href', '/');
 
     // Only one live region (sr-only status announcement) with ". " join

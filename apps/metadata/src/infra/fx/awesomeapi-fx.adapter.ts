@@ -30,8 +30,13 @@ const BinanceTickerResponseSchema = z.object({
 
 export type HttpFetchFn = typeof undiciFetch;
 
+const FX_LAST_GOOD_MAX_AGE_MS = 30 * 60_000;
+const FX_MAX_CONSECUTIVE_DEVIATION_REJECTIONS = 3;
+
 export class AwesomeApiFxAdapter implements FxRateSourcePort {
   private lastGoodRate: number | null = null;
+  private lastGoodRateAtMs = 0;
+  private consecutiveDeviationRejections = 0;
 
   constructor(
     private readonly clock: Clock,
@@ -42,7 +47,7 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
   async fetchUsdtBrl(signal?: AbortSignal): Promise<FxRateQuote> {
     try {
       const rate = await this.fetchFromBinance(signal);
-      this.lastGoodRate = rate;
+      this.recordGoodRate(rate);
       return {
         pair: 'USDT-BRL',
         rate,
@@ -57,7 +62,7 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
       });
 
       const rate = await this.fetchFromAwesomeApi(signal);
-      this.lastGoodRate = rate;
+      this.recordGoodRate(rate);
       return {
         pair: 'USDT-BRL',
         rate,
@@ -65,6 +70,12 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
         updatedAtMs: this.clock.nowMs(),
       };
     }
+  }
+
+  private recordGoodRate(rate: number): void {
+    this.lastGoodRate = rate;
+    this.lastGoodRateAtMs = this.clock.nowMs();
+    this.consecutiveDeviationRejections = 0;
   }
 
   private createRequestSignal(parentSignal?: AbortSignal): AbortSignal {
@@ -81,11 +92,29 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
       throw new Error(`Out-of-bounds ${sourceLabel} rate: ${raw}`);
     }
     if (this.lastGoodRate !== null) {
-      const deviation = Math.abs(rate - this.lastGoodRate) / this.lastGoodRate;
-      if (deviation > FX_MAX_STEP_DEVIATION) {
-        throw new Error(
-          `${sourceLabel} rate deviation exceeded ${FX_MAX_STEP_DEVIATION * 100}%: ${raw} vs ${this.lastGoodRate}`,
-        );
+      const isExpired = this.clock.nowMs() - this.lastGoodRateAtMs > FX_LAST_GOOD_MAX_AGE_MS;
+      if (isExpired) {
+        this.lastGoodRate = null;
+        this.consecutiveDeviationRejections = 0;
+      } else {
+        const deviation = Math.abs(rate - this.lastGoodRate) / this.lastGoodRate;
+        if (deviation > FX_MAX_STEP_DEVIATION) {
+          this.consecutiveDeviationRejections += 1;
+          this.logger.warn('FX rate deviation guard tripped', {
+            source: sourceLabel,
+            candidate: rate,
+            lastGoodRate: this.lastGoodRate,
+            consecutiveRejections: this.consecutiveDeviationRejections,
+          });
+          if (this.consecutiveDeviationRejections >= FX_MAX_CONSECUTIVE_DEVIATION_REJECTIONS) {
+            this.lastGoodRate = null;
+            this.consecutiveDeviationRejections = 0;
+            return rate;
+          }
+          throw new Error(
+            `${sourceLabel} rate deviation exceeded ${FX_MAX_STEP_DEVIATION * 100}%: ${raw} vs ${this.lastGoodRate}`,
+          );
+        }
       }
     }
     return rate;

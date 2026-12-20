@@ -22,7 +22,8 @@ interface ServerSimulationState {
 type CalculatorMode = 'invalid' | 'expired' | 'simulating' | 'offline' | 'viable' | 'infeasible';
 
 const MODE_BADGE_CLASS: Record<CalculatorMode, string> = {
-  invalid: 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] text-[10px]',
+  invalid:
+    'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] text-[10px]',
   expired: 'border-rose-500/30 bg-rose-500/10 text-[var(--accent-rose)] text-xs',
   simulating:
     'border-[var(--accent-indigo)]/40 bg-[var(--accent-indigo)]/10 text-[var(--accent-indigo)] text-[10px]',
@@ -385,18 +386,20 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
           <div className="flex justify-between">
             <span className="text-[var(--text-secondary)]">{t('detail.calculator.cryptoQty')}</span>
             <span className="font-mono font-semibold tabular-nums">
-              {activeResult.buyQty.toFixed(6)} {base}
+              {isExpired ? '—' : `${activeResult.buyQty.toFixed(6)} ${base}`}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-[var(--text-secondary)]">{t('detail.calculator.buyFee')}</span>
             <span className="font-mono tabular-nums text-[var(--accent-rose)]">
-              -{formatUsd(activeResult.buyFeeUsd)}
+              {isExpired ? '—' : `-${formatUsd(activeResult.buyFeeUsd)}`}
             </span>
           </div>
           <div className="flex justify-between border-t border-[var(--border-subtle)] pt-1.5 font-semibold">
             <span>{t('detail.calculator.totalCost')}</span>
-            <span className="font-mono tabular-nums">{formatUsd(activeResult.investmentUsd)}</span>
+            <span className="font-mono tabular-nums">
+              {isExpired ? '—' : formatUsd(activeResult.investmentUsd)}
+            </span>
           </div>
         </div>
 
@@ -407,19 +410,19 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
           <div className="flex justify-between">
             <span className="text-[var(--text-secondary)]">{t('detail.calculator.sellValue')}</span>
             <span className="font-mono font-semibold tabular-nums">
-              {formatUsd(activeResult.sellTotalUsd)}
+              {isExpired ? '—' : formatUsd(activeResult.sellTotalUsd)}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-[var(--text-secondary)]">{t('detail.calculator.sellFee')}</span>
             <span className="font-mono tabular-nums text-[var(--accent-rose)]">
-              -{formatUsd(activeResult.sellFeeUsd)}
+              {isExpired ? '—' : `-${formatUsd(activeResult.sellFeeUsd)}`}
             </span>
           </div>
           <div className="flex justify-between border-t border-[var(--border-subtle)] pt-1.5 font-semibold">
             <span>{t('detail.calculator.netSale')}</span>
             <span className="font-mono tabular-nums">
-              {formatUsd(activeResult.sellTotalUsd - activeResult.sellFeeUsd)}
+              {isExpired ? '—' : formatUsd(activeResult.sellTotalUsd - activeResult.sellFeeUsd)}
             </span>
           </div>
         </div>
@@ -429,13 +432,13 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
         <div className="flex justify-between">
           <span className="text-[var(--text-secondary)]">{t('detail.calculator.grossProfit')}</span>
           <span className="font-mono font-semibold tabular-nums">
-            {formatUsd(activeResult.grossProfitUsd, true)}
+            {isExpired ? '—' : formatUsd(activeResult.grossProfitUsd, true)}
           </span>
         </div>
         <div className="flex justify-between">
           <span className="text-[var(--text-secondary)]">{t('detail.calculator.tradeFees')}</span>
           <span className="font-mono tabular-nums text-[var(--accent-rose)]">
-            -{formatUsd(activeResult.buyFeeUsd + activeResult.sellFeeUsd)}
+            {isExpired ? '—' : `-${formatUsd(activeResult.buyFeeUsd + activeResult.sellFeeUsd)}`}
           </span>
         </div>
         <div className="flex justify-between">
@@ -445,7 +448,7 @@ export function NetProfitCalculator({ detail }: NetProfitCalculatorProps) {
             })}
           </span>
           <span className="font-mono tabular-nums text-[var(--accent-rose)]">
-            -{formatUsd(activeResult.withdrawFeeUsd)}
+            {isExpired ? '—' : `-${formatUsd(activeResult.withdrawFeeUsd)}`}
           </span>
         </div>
         <div className="flex justify-between border-t border-[var(--border-subtle)] pt-2 text-sm font-bold">

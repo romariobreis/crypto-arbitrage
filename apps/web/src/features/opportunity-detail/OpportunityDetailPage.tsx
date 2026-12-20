@@ -24,6 +24,7 @@ export function OpportunityDetailPage() {
     data: detail,
     isLoading,
     isError,
+    error,
   } = useQuery({
     queryKey: ['opportunity-detail', id],
     queryFn: () => apiClient.getArbitrageDetail(id),
@@ -31,6 +32,8 @@ export function OpportunityDetailPage() {
     refetchInterval: (query) =>
       query.state.error instanceof ApiError && query.state.error.status === 404 ? false : 5_000,
   });
+
+  const isNotFound = error instanceof ApiError && error.status === 404;
 
   const { data: buyBook } = useQuery({
     queryKey: ['orderbook', detail?.buyExchange, detail?.pair],
@@ -54,7 +57,7 @@ export function OpportunityDetailPage() {
     );
   }
 
-  if (isError || !detail) {
+  if (!detail || (isError && isNotFound)) {
     return (
       <AppShell>
         <div className="space-y-4">

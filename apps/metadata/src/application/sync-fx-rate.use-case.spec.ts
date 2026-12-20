@@ -251,4 +251,38 @@ describe('AwesomeApiFxAdapter & SyncFxRateUseCase', () => {
     expect(seenSignals[0]).not.toBe(seenSignals[1]);
     expect(parentController.signal.aborted).toBe(false);
   });
+
+  it('resets lastGoodRate after 3 consecutive deviation rejections or after 30 minutes', async () => {
+    let nowMs = 1_700_000_000_000;
+    const clock = { nowMs: () => nowMs, nowIso: () => new Date(nowMs).toISOString() };
+    let price = '5.80';
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+        return makeResponse(true, 200, { symbol: 'USDTBRL', price });
+      }
+      return makeResponse(false, 503, {});
+    });
+
+    const adapter = new AwesomeApiFxAdapter(
+      clock,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+
+    expect((await adapter.fetchUsdtBrl()).rate).toBe(5.8);
+
+    // Jump >15%: first attempt rejects (count 1)
+    price = '7.00';
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow(/AwesomeAPI HTTP 503/);
+
+    // Advance 31 minutes -> lastGoodRate expires and accepts new rate immediately
+    nowMs += 31 * 60_000;
+    expect((await adapter.fetchUsdtBrl()).rate).toBe(7.0);
+
+    // Jump >15% again within 30 min -> 3rd consecutive rejection resets and accepts
+    price = '9.00';
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow(/AwesomeAPI HTTP 503/);
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow(/AwesomeAPI HTTP 503/);
+    expect((await adapter.fetchUsdtBrl()).rate).toBe(9.0);
+  });
 });
