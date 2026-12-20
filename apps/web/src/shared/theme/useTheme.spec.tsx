@@ -192,12 +192,15 @@ describe('useTheme', () => {
     expect(result.current.theme).toBe('dark');
 
     const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    const localStorageGetter = vi.fn(() => {
+      throw new Error('storage denied');
+    });
     Object.defineProperty(window, 'localStorage', {
       configurable: true,
-      get() {
-        throw new Error('storage denied');
-      },
+      get: localStorageGetter,
     });
+    const onError = vi.fn();
+    window.addEventListener('error', onError);
 
     try {
       expect(() => {
@@ -210,9 +213,12 @@ describe('useTheme', () => {
           );
         });
       }).not.toThrow();
+      expect(localStorageGetter).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
       expect(result.current.theme).toBe('dark');
       expect(document.documentElement.dataset.theme).toBe('dark');
     } finally {
+      window.removeEventListener('error', onError);
       if (originalDescriptor) {
         Object.defineProperty(window, 'localStorage', originalDescriptor);
       } else {

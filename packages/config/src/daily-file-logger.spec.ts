@@ -289,11 +289,17 @@ describe('redactSecrets', () => {
 
   it('handles unclosed strings and escaped quotes inside JSON secret arrays safely', () => {
     expect(redactSecrets('{"token":["a\\"b","c"]}')).toBe('{"token":["[REDACTED]","[REDACTED]"]}');
-    expect(redactSecrets('{"token":["unclosed')).toBe('{"token":["unclosed');
-    expect(redactSecrets('{"token":["trailing\\')).toBe('{"token":["trailing\\');
+    expect(redactSecrets('{"token":["unclosed')).toBe('{"token":["[REDACTED]');
+    expect(redactSecrets('{"token":["trailing\\')).toBe('{"token":["[REDACTED]');
     expect(redactSecrets('{"token":[123, "sec"]}')).toBe('{"token":[123, "[REDACTED]"]}');
     expect(redactSecrets('{"token":["ok"]')).toBe('{"token":["[REDACTED]"]');
-    expect(redactSecrets('{"token":["ok"')).toBe('{"token":["ok"');
+    expect(redactSecrets('{"token":["ok"')).toBe('{"token":["[REDACTED]"');
+    expect(redactSecrets('{"tokens":["secret1","secret2"')).toBe(
+      '{"tokens":["[REDACTED]","[REDACTED]"',
+    );
+    expect(redactSecrets('{"tokens":["secret1","secret2')).toBe(
+      '{"tokens":["[REDACTED]","[REDACTED]',
+    );
   });
 
   it('redacts opposite/escaped quotes, URL passwords with /?#, JSON arrays, single-quoted dicts, extra keys, and double-encoded params', () => {
@@ -358,11 +364,164 @@ describe('redactSecrets', () => {
       redactSecrets('{"msg":"{\\"tokens\\":[{\\"val\\":\\"nested-esc\\"}],\\"ok\\":1}"}'),
     ).toBe('{"msg":"{\\"tokens\\":[{\\"val\\":\\"[REDACTED]\\"}],\\"ok\\":1}"}');
     const malformed = '{"tokens":["unclosed], "apiKeys":["real-key-1"]}';
-    const redactedMalformed = redactSecrets(malformed);
-    expect(redactedMalformed).not.toContain('real-key-1');
+    expect(redactSecrets(malformed)).toBe('{"tokens":["[REDACTED]], "apiKeys":["[REDACTED]"]}');
+    expect(redactSecrets('{"tokens":["unclosed], "apiKeys":["real-key-1"], "k":"}"}')).toBe(
+      '{"tokens":["[REDACTED]], "apiKeys":["[REDACTED]"], "k":"}"}',
+    );
     expect(redactSecrets('{"tokens":["sec1"},"other":"ok"}')).toBe(
       '{"tokens":["[REDACTED]"},"other":"ok"}',
     );
+  });
+
+  it('redacts trailing backslashes, single quotes, double-escaped, and >16 malformed JSON arrays', () => {
+    const trailingBsEscaped = JSON.stringify({
+      msg: JSON.stringify({ tokens: ['abc\\', 'secret2'] }),
+    });
+    expect(redactSecrets(trailingBsEscaped)).toBe(
+      JSON.stringify({ msg: JSON.stringify({ tokens: ['[REDACTED]', '[REDACTED]'] }) }),
+    );
+
+    const escapedQuoteInside = JSON.stringify({
+      msg: JSON.stringify({ tokens: ['abc"', 'abc\\"', 'secret3'] }),
+    });
+    expect(redactSecrets(escapedQuoteInside)).toBe(
+      JSON.stringify({
+        msg: JSON.stringify({ tokens: ['[REDACTED]', '[REDACTED]', '[REDACTED]'] }),
+      }),
+    );
+
+    expect(redactSecrets('{"msg":"{\\"tokens\\":[\\\'super-secret\\\']}"}')).toBe(
+      '{"msg":"{\\"tokens\\":[\\\'[REDACTED]\\\']}"}',
+    );
+    expect(redactSecrets('{"msg":"{\\"tokens\\":[\'super-secret\']}"}')).toBe(
+      '{"msg":"{\\"tokens\\":[\'[REDACTED]\']}"}',
+    );
+    expect(
+      redactSecrets('{"a":"{\\"b\\":\\"{\\\\\\"tokens\\\\\\":[\\\\\\"super-secret\\\\\\"]}\\"}"}'),
+    ).toBe('{"a":"{\\"b\\":\\"{\\\\\\"tokens\\\\\\":[\\\\\\"[REDACTED]\\\\\\"]}\\"}"}');
+
+    const manyMalformed = '{"tokens":["u""'.repeat(17) + '{"apiKeys":["REAL_SECRET"]}"';
+    const redactedMany = redactSecrets(manyMalformed);
+    expect(redactedMany).not.toContain('REAL_SECRET');
+    expect(redactedMany).toContain('"apiKeys":["[REDACTED]"]');
+  });
+
+  it('handles trailing backslashes, nested escaped quotes, braces, and JSON array values in headers', () => {
+    expect(redactSecrets('{"msg":"Cookie: sid=abc\\\\","note":"keep"}')).toBe(
+      '{"msg":"Cookie: [REDACTED]","note":"keep"}',
+    );
+    expect(redactSecrets('{"msg":"Cookie: sid=abc\\\\"}')).toBe('{"msg":"Cookie: [REDACTED]"}');
+    expect(redactSecrets('{"msg":"{\\"err\\":\\"Cookie: sid=abc\\",\\"note\\":\\"keep\\"}"}')).toBe(
+      '{"msg":"{\\"err\\":\\"Cookie: [REDACTED]\\",\\"note\\":\\"keep\\"}"}',
+    );
+    expect(
+      redactSecrets('{"msg":"{\\"err\\":\\"Cookie: sid=abc\\\\\\\\\\",\\"note\\":\\"keep\\"}"}'),
+    ).toBe('{"msg":"{\\"err\\":\\"Cookie: [REDACTED]\\",\\"note\\":\\"keep\\"}"}');
+    expect(redactSecrets('{"msg":"Authorization: Bearer tok123\\\\","note":"keep"}')).toBe(
+      '{"msg":"Authorization: [REDACTED]","note":"keep"}',
+    );
+    expect(redactSecrets('Bearer\ntok123')).toBe('Bearer\ntok123');
+
+    expect(redactSecrets('["Cookie: sid=1",{"ok":true}]')).toBe(
+      '["Cookie: [REDACTED]",{"ok":true}]',
+    );
+    expect(redactSecrets('["Cookie: sid=1",123]')).toBe('["Cookie: [REDACTED]",123]');
+    expect(redactSecrets('["Cookie: sid=1",true]')).toBe('["Cookie: [REDACTED]",true]');
+    expect(redactSecrets('["Cookie: sid=1",false]')).toBe('["Cookie: [REDACTED]",false]');
+    expect(redactSecrets('["Cookie: sid=1",null]')).toBe('["Cookie: [REDACTED]",null]');
+    expect(redactSecrets('["Cookie: sid=1",[2]]')).toBe('["Cookie: [REDACTED]",[2]]');
+
+    expect(redactSecrets('Cookie: prefs={"a":1}; sid=REAL_SECRET; Path=/')).toBe(
+      'Cookie: [REDACTED]',
+    );
+    expect(redactSecrets('Proxy-Authorization: Digest realm="x}", response="REAL_SECRET"')).toBe(
+      'Proxy-Authorization: [REDACTED]',
+    );
+    expect(redactSecrets('{"msg":"Cookie: ","other":"keep"}')).toBe(
+      '{"msg":"Cookie: ","other":"keep"}',
+    );
+  });
+
+  it('redacts double-escaped KV, escaped single-quoted KV, and truncated escaped KV', () => {
+    expect(
+      redactSecrets(
+        '{"a":"{\\"msg\\":\\"token=\\\\\\"secret123\\\\\\" api_key=\\\\\\"sk-live-12345\\\\\\"\\"}"}',
+      ),
+    ).toBe(
+      '{"a":"{\\"msg\\":\\"token=\\\\\\"[REDACTED]\\\\\\" api_key=\\\\\\"[REDACTED]\\\\\\"\\"}"}',
+    );
+    expect(redactSecrets('{"msg":"token=\\\'my secret\\\'"}')).toBe(
+      '{"msg":"token=\\\'[REDACTED]\\\'"}',
+    );
+    expect(redactSecrets('{"msg":"token=\\"supersecret123')).toBe('{"msg":"token=\\"[REDACTED]');
+    expect(redactSecrets('{"msg":"token=\\\'supersecret123')).toBe('{"msg":"token=\\\'[REDACTED]');
+  });
+
+  it('avoids URL over-redaction while redacting encoded URLs, comma passwords, and nested schemes', () => {
+    expect(redactSecrets('http://localhost:3000/@vite/client')).toBe(
+      'http://localhost:3000/@vite/client',
+    );
+    expect(redactSecrets('https://example.com:8080/@user')).toBe('https://example.com:8080/@user');
+    expect(redactSecrets('https://example.com/a:b@c')).toBe('https://example.com/a:b@c');
+    expect(redactSecrets('https://example.com?email=alice@b.com')).toBe(
+      'https://example.com?email=alice@b.com',
+    );
+    expect(redactSecrets('https://example.com#section@1')).toBe('https://example.com#section@1');
+    expect(redactSecrets('https://example.com/redirect?next=https://tok@d.com')).toBe(
+      'https://example.com/redirect?next=https://[REDACTED]@d.com',
+    );
+    expect(redactSecrets('https://user:pa,ss@host.com/path')).toBe(
+      'https://[REDACTED]@host.com/path',
+    );
+    expect(redactSecrets('https://user:pass@host.com;https://u2:p2@host2.com')).toBe(
+      'https://[REDACTED]@host.com;https://[REDACTED]@host2.com',
+    );
+    expect(redactSecrets('https://user:pass%40host.com/path')).toBe(
+      'https://[REDACTED]%40host.com/path',
+    );
+    expect(redactSecrets('https%3A%2F%2Fuser%3Apass%40host.com')).toBe(
+      'https%3A%2F%2F[REDACTED]%40host.com',
+    );
+    expect(redactSecrets('https%3A%2F%2Fexample.com%2F%40user')).toBe(
+      'https%3A%2F%2Fexample.com%2F%40user',
+    );
+    expect(
+      redactSecrets('https%3A%2F%2Fexample.com%2Fredirect?next=https%3A%2F%2Ftok%40d.com'),
+    ).toBe('https%3A%2F%2Fexample.com%2Fredirect?next=https%3A%2F%2F[REDACTED]%40d.com');
+  });
+
+  it('redacts Basic auth with encoded delimiters, unpadded Base64, URL-safe Base64, and punctuation', () => {
+    expect(redactSecrets('Basic%20dXNlcjpwYXNz%3D%3D%26x=1')).toBe('Basic [REDACTED]%26x=1');
+    expect(redactSecrets('Basic%20dXNlcjpwYXNz%20next')).toBe('Basic [REDACTED]%20next');
+    expect(redactSecrets('Basic ajpwag')).toBe('Basic [REDACTED]');
+    expect(redactSecrets('Basic Sjpwag')).toBe('Basic [REDACTED]');
+    expect(redactSecrets('Basic dXNlcj_w-XM')).toBe('Basic [REDACTED]');
+    expect(redactSecrets('Basic dXNlcjpwYXNz:')).toBe('Basic [REDACTED]:');
+    expect(redactSecrets('Basic dXNlcjpwYXNz.')).toBe('Basic [REDACTED].');
+    expect(redactSecrets('Basic dXNlcjpwYXNz!')).toBe('Basic [REDACTED]!');
+    expect(redactSecrets('Basic dXNlcjpwYXNz?')).toBe('Basic [REDACTED]?');
+    expect(redactSecrets('Basic Auth failed')).toBe('Basic Auth failed');
+    expect(redactSecrets('Basic validation failed')).toBe('Basic validation failed');
+    expect(redactSecrets('basic validation failed')).toBe('basic validation failed');
+  });
+
+  it('maintains linear O(n) scaling on 4x larger adversarial payloads', () => {
+    const payloads = [
+      (n: number) => '{"tokens":["u""'.repeat(n) + '{"apiKeys":["SECRET"]}',
+      (n: number) => '@' + ' ://abcdef'.repeat(n),
+      (n: number) => 'Cookie: ' + '\\'.repeat(n) + 'a',
+    ];
+    for (const makePayload of payloads) {
+      const small = makePayload(2000);
+      const large = makePayload(8000);
+      const t0 = performance.now();
+      redactSecrets(small);
+      const smallMs = Math.max(performance.now() - t0, 0.5);
+      const t1 = performance.now();
+      redactSecrets(large);
+      const largeMs = performance.now() - t1;
+      expect(largeMs).toBeLessThan(Math.max(smallMs * 10, 100));
+    }
   });
 
   it('redacts Cookie, Set-Cookie, and Digest headers containing internal quotes', () => {
