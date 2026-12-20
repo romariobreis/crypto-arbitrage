@@ -13,8 +13,7 @@ const CONTROL_CHAR_REGEX = new RegExp(
   'g',
 );
 const BEARER_SECRET_REGEX = /\bBearer\s+[^\s"',;}\\]+/gi;
-const BASIC_SECRET_REGEX = /\bBasic\s+(?:[A-Za-z0-9+/]{4,}={0,2})(?=[\s"',;}\\]|$)/g;
-const URL_CREDENTIALS_REGEX = /:\/\/[^/\s:@]*:(?:(?!:\/\/)[^\s@])+@/g;
+const BASIC_SECRET_REGEX = /\bBasic[ \t]+([A-Za-z0-9+/]{4,}={0,2})(?=[\s"',;}\\]|$)/gi;
 const EXCHANGE_AUTH_HEADERS =
   'ok-access-key|ok-access-sign|ok-access-passphrase|x-bapi-api-key|x-bapi-sign|cb-access-key|cb-access-sign|cb-access-passphrase|kc-api-key|kc-api-sign|kc-api-passphrase|x-mbx-apikey|x-mexc-apikey|x-api-key|api-key|api-sign|access-key|access-sign|access-passphrase|sign';
 const SECRET_KEYS =
@@ -29,26 +28,27 @@ const ESCAPED_JSON_SECRET_REGEX = new RegExp(
   `(${LIT_BS}"(?:${ALL_SECRET_KEYS})${LIT_BS}"\\s*:\\s*${LIT_BS}")((?:${LIT_BS.repeat(4)}|${LIT_BS.repeat(3)}"|${LIT_BS.repeat(2)}(?![\\\\"])|${LIT_BS}(?![\\\\"])|[^"\\\\])+)(${LIT_BS}")`,
   'gi',
 );
-const JSON_ARRAY_SECRET_REGEX = new RegExp(
-  `(["'](?:${ALL_SECRET_KEYS})["']\\s*:\\s*\\[)((?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|[^\\]])*)(\\])`,
+const JSON_ARRAY_SECRET_OPEN_REGEX = new RegExp(
+  `(["'])(?:${ALL_SECRET_KEYS})\\1[ \\t]*:[ \\t]*\\[`,
   'gi',
 );
 const JSON_SECRET_REGEX = new RegExp(
-  `((["'])(?:${ALL_SECRET_KEYS})\\2\\s*:\\s*)(["'])((?:\\\\.|(?!\\3)[^\\\\])+)\\3`,
+  `((["'])(?:${ALL_SECRET_KEYS})\\2\\s*:\\s*)(["'])((?:\\\\[\\s\\S]|(?!\\3)[^\\\\])+)\\3`,
   'gi',
 );
-const COOKIE_HEADER_REGEX = /(\b(?:set-)?cookie\s*:\s*)(?:(?! \| cause:)[^\r\n])+/gi;
+const COOKIE_HEADER_REGEX =
+  /(\b(?:set-)?cookie[ \t]*:[ \t]*)(?!\| cause:)[^\s"}](?:(?! \| cause:)[^\r\n"}])*/gi;
 const HEADER_SECRET_REGEX = new RegExp(
-  `(\\b(?:proxy-authorization|authorization|${EXCHANGE_AUTH_HEADERS})\\s*:\\s*)(?:(?! \\| cause:)[^\\r\\n}])+`,
+  `(\\b(?:proxy-authorization|authorization|${EXCHANGE_AUTH_HEADERS})[ \t]*:[ \t]*)(?!\\| cause:)[^\\s"}](?:(?! \\| cause:)[^\\r\\n"}])*`,
   'gi',
 );
 const KV_BOUNDARY = '(?:(?<![a-z0-9_-])|(?<=%26)|(?<=%2526))';
 const KV_QUOTED_SECRET_REGEX = new RegExp(
-  `(${KV_BOUNDARY}(?:${ALL_SECRET_KEYS})(?:\\s*[:=]\\s*|%(?:25)?3D))(["'])((?:\\\\.|(?!\\2)[^\\\\])+)\\2`,
+  `(${KV_BOUNDARY}(?:${ALL_SECRET_KEYS})(?:[ \\t]*[:=][ \\t]*|%(?:25)?3D))(["'])((?:\\\\[\\s\\S]|(?!\\2)[^\\\\])+)\\2`,
   'gi',
 );
 const KV_SECRET_REGEX = new RegExp(
-  `(${KV_BOUNDARY}(?:${ALL_SECRET_KEYS})(?:\\s*[:=]\\s*|%(?:25)?3D))(?!["'])(?:(?!%(?:25)?26)[^\\s&"';,}])+`,
+  `(${KV_BOUNDARY}(?:${ALL_SECRET_KEYS})(?:[ \\t]*[:=][ \\t]*|%(?:25)?3D))(?!["'])(?!\\| cause:)(?:(?!%(?:25)?26)[^\\s&"';,}])+`,
   'gi',
 );
 
@@ -59,19 +59,124 @@ export function stripAnsi(text: string): string {
     .replace(CONTROL_CHAR_REGEX, '');
 }
 
+function isLikelyBase64Token(token: string): boolean {
+  return /[0-9+/=]/.test(token) || (/[A-Z]/.test(token) && /[a-z]/.test(token));
+}
+
+function isUrlBoundaryChar(code: number): boolean {
+  // Whitespace (<= space), ", ', }, ], |
+  return (
+    code <= 0x20 ||
+    code === 0x22 ||
+    code === 0x27 ||
+    code === 0x7d ||
+    code === 0x5d ||
+    code === 0x7c
+  );
+}
+
+function redactUrlCredentials(text: string): string {
+  const len = text.length;
+  let cursor = 0;
+  let lastEmit = 0;
+  let result = '';
+
+  while (cursor < len) {
+    const schemeIdx = text.indexOf('://', cursor);
+    if (schemeIdx === -1) break;
+
+    const authStart = schemeIdx + 3;
+    let end = authStart;
+    while (end < len && !isUrlBoundaryChar(text.charCodeAt(end))) {
+      end++;
+    }
+
+    const lastAt = text.lastIndexOf('@', end - 1);
+    if (lastAt >= authStart) {
+      const colonIdx = text.indexOf(':', authStart);
+      if (colonIdx !== -1 && colonIdx < lastAt) {
+        result += `${text.slice(lastEmit, authStart)}[REDACTED]`;
+        lastEmit = lastAt;
+      }
+    }
+
+    cursor = end;
+  }
+
+  return lastEmit === 0 ? text : result + text.slice(lastEmit);
+}
+
+function redactSecretJsonArrays(text: string): string {
+  const len = text.length;
+  JSON_ARRAY_SECRET_OPEN_REGEX.lastIndex = 0;
+  let lastEmit = 0;
+  let result = '';
+
+  let match: RegExpExecArray | null;
+  while ((match = JSON_ARRAY_SECRET_OPEN_REGEX.exec(text)) !== null) {
+    const openEnd = match.index + match[0].length;
+    let i = openEnd;
+    let body = '';
+    let closed = false;
+
+    while (i < len) {
+      const ch = text[i]!;
+      if (ch === '"' || ch === "'") {
+        i++;
+        let strClosed = false;
+        while (i < len) {
+          const inner = text[i]!;
+          if (inner === '\\') {
+            i += i + 1 < len ? 2 : 1;
+            continue;
+          }
+          if (inner === ch) {
+            strClosed = true;
+            i++;
+            break;
+          }
+          i++;
+        }
+        if (!strClosed) {
+          JSON_ARRAY_SECRET_OPEN_REGEX.lastIndex = len;
+          break;
+        }
+        body += `${ch}[REDACTED]${ch}`;
+        continue;
+      }
+      if (ch === '[') {
+        JSON_ARRAY_SECRET_OPEN_REGEX.lastIndex = i;
+        break;
+      }
+      if (ch === ']') {
+        closed = true;
+        result += `${text.slice(lastEmit, openEnd)}${body}]`;
+        lastEmit = i + 1;
+        JSON_ARRAY_SECRET_OPEN_REGEX.lastIndex = i + 1;
+        break;
+      }
+      body += ch;
+      i++;
+    }
+
+    if (!closed && i >= len) {
+      JSON_ARRAY_SECRET_OPEN_REGEX.lastIndex = len;
+    }
+  }
+
+  return lastEmit === 0 ? text : result + text.slice(lastEmit);
+}
+
 export function redactSecrets(text: string): string {
-  return text
+  const afterBasic = text
     .replace(BEARER_SECRET_REGEX, 'Bearer [REDACTED]')
-    .replace(BASIC_SECRET_REGEX, 'Basic [REDACTED]')
-    .replace(URL_CREDENTIALS_REGEX, '://[REDACTED]@')
+    .replace(BASIC_SECRET_REGEX, (match, token: string) =>
+      isLikelyBase64Token(token) ? 'Basic [REDACTED]' : match,
+    );
+  const afterUrls = redactUrlCredentials(afterBasic)
     .replace(DOUBLE_ESCAPED_JSON_SECRET_REGEX, '$1[REDACTED]$3')
-    .replace(ESCAPED_JSON_SECRET_REGEX, '$1[REDACTED]$3')
-    .replace(JSON_ARRAY_SECRET_REGEX, (_match, prefix: string, body: string, suffix: string) => {
-      const redactedBody = body.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, (item) =>
-        item[0] === "'" ? "'[REDACTED]'" : '"[REDACTED]"',
-      );
-      return `${prefix}${redactedBody}${suffix}`;
-    })
+    .replace(ESCAPED_JSON_SECRET_REGEX, '$1[REDACTED]$3');
+  return redactSecretJsonArrays(afterUrls)
     .replace(JSON_SECRET_REGEX, '$1$3[REDACTED]$3')
     .replace(COOKIE_HEADER_REGEX, '$1[REDACTED]')
     .replace(HEADER_SECRET_REGEX, '$1[REDACTED]')

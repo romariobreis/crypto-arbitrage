@@ -60,7 +60,11 @@ export function applyThemeToDocument(theme: ThemeMode): void {
 }
 
 function handleStorageEvent(event: StorageEvent): void {
-  if (event.storageArea !== window.localStorage) return;
+  try {
+    if (event.storageArea !== window.localStorage) return;
+  } catch {
+    return;
+  }
   if (event.key !== THEME_STORAGE_KEY && event.key !== null) return;
   if (
     event.key === THEME_STORAGE_KEY &&

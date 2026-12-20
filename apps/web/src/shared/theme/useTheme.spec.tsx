@@ -187,6 +187,20 @@ describe('useTheme', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
   });
 
+  it('falls back to dark theme on module load when localStorage.getItem throws', async () => {
+    delete document.documentElement.dataset.theme;
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage blocked');
+    });
+
+    vi.resetModules();
+    const { useTheme: useFreshTheme } = await import('./useTheme.js');
+    const { result } = renderHook(() => useFreshTheme());
+
+    expect(getItemSpy).toHaveBeenCalledWith(THEME_STORAGE_KEY);
+    expect(result.current.theme).toBe('dark');
+  });
+
   it('applies theme correctly when executing public/theme-init.js', () => {
     window.localStorage.setItem(THEME_STORAGE_KEY, 'light');
     runThemeInitScript();

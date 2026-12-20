@@ -236,6 +236,10 @@ describe('sanitizeErrorMessage', () => {
     const result = sanitizeErrorMessage(err, { maxLength: 500 });
     expect(result).toBe('{"url":"[url]","secret":"[REDACTED]"}');
     expect(result).not.toContain('first second');
+
+    const bearerUrl = sanitizeErrorMessage(new Error('Authorization: Bearer https://tok.example'));
+    expect(bearerUrl).toBe('Authorization: [REDACTED]');
+    expect(bearerUrl).not.toContain('tok.example');
   });
 
   it('redacts additional URL schemes (mongodb, amqp, mysql, mariadb, ftp, sftp)', () => {
