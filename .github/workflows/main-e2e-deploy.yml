@@ -96,7 +96,7 @@ jobs:
     concurrency:
       group: deploy-production
       cancel-in-progress: false
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Validate deployment secrets
@@ -138,7 +138,7 @@ jobs:
 
           RAW_SCAN=""
           for attempt in 1 2 3; do
-            RAW_SCAN=$(ssh-keyscan -T 15 -H -- "$VPS_HOST" 2>/dev/null || true)
+            RAW_SCAN=$(ssh-keyscan -t ed25519 -T 15 -H -- "$VPS_HOST" 2>/dev/null || true)
             if [ -n "$RAW_SCAN" ]; then
               break
             fi
