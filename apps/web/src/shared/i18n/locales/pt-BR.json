@@ -52,6 +52,12 @@
     "goToLogin": "Fazer login",
     "callbackLoading": "Finalizando autenticação com Google...",
     "callbackError": "Não foi possível concluir o login com Google.",
+    "oauthErrors": {
+      "invalidState": "Sessão de login com Google expirada ou inválida. Tente entrar novamente.",
+      "accessDenied": "Login com Google cancelado.",
+      "providerUnavailable": "Não foi possível conectar ao Google no momento. Tente novamente em instantes.",
+      "accountConflict": "Esta conta de e-mail já está vinculada a outro perfil Google."
+    },
     "genericError": "Ocorreu um erro. Verifique seus dados e tente novamente."
   },
   "dashboard": {
