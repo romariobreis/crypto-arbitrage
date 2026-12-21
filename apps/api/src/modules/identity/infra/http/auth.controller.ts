@@ -179,10 +179,7 @@ export class AuthController {
         this.redirectWithOAuthError(reply, 'account_conflict');
         return;
       }
-      if (
-        error instanceof InvalidCredentialsError ||
-        error instanceof UnauthorizedException
-      ) {
+      if (error instanceof InvalidCredentialsError || error instanceof UnauthorizedException) {
         this.redirectWithOAuthError(reply, 'auth_failed');
         return;
       }
