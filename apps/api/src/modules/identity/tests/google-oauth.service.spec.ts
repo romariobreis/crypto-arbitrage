@@ -113,4 +113,66 @@ describe('GoogleOAuthService (unit)', () => {
       UnauthorizedException,
     );
   });
+
+  it('retries once on transient network error and succeeds', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'g-access-token' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            sub: 'google-retry',
+            email: 'retry@gmail.com',
+            email_verified: true,
+            name: 'Retry User',
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GoogleOAuthService({
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+      retryDelayMs: 0,
+    });
+
+    const profile = await service.exchangeCodeForProfile('auth-code');
+    expect(profile.googleId).toBe('google-retry');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('throws ServiceUnavailableException when network fails on both attempts', async () => {
+    const service = new GoogleOAuthService({
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+      retryDelayMs: 0,
+    });
+
+    const tokenFailMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockRejectedValueOnce(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', tokenFailMock);
+    await expect(service.exchangeCodeForProfile('code-1')).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    expect(tokenFailMock).toHaveBeenCalledTimes(2);
+
+    const profileFailMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: 'g-access-token' }), { status: 200 }),
+      )
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockRejectedValueOnce(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', profileFailMock);
+    await expect(service.exchangeCodeForProfile('code-2')).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    expect(profileFailMock).toHaveBeenCalledTimes(3);
+  });
 });

@@ -91,6 +91,7 @@ services:
         max-file: '5'
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --dns-result-order=ipv4first --no-network-family-autoselection
       PORT: 3000
       DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
@@ -141,6 +142,7 @@ services:
         max-file: '5'
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --dns-result-order=ipv4first --no-network-family-autoselection
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
       INGESTION_MODE: live
       LOG_DIR: /var/log/arb
@@ -170,7 +172,7 @@ services:
         max-file: '5'
     environment:
       NODE_ENV: production
-      NODE_OPTIONS: --max-old-space-size=${HEAP_METADATA_MB:-512}
+      NODE_OPTIONS: --max-old-space-size=${HEAP_METADATA_MB:-512} --dns-result-order=ipv4first --no-network-family-autoselection
       DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
       BINANCE_API_KEY: ${BINANCE_API_KEY:-}
@@ -226,7 +228,7 @@ services:
         max-file: '5'
     environment:
       NODE_ENV: production
-      NODE_OPTIONS: --max-old-space-size=${HEAP_ENGINE_MB:-320}
+      NODE_OPTIONS: --max-old-space-size=${HEAP_ENGINE_MB:-320} --dns-result-order=ipv4first --no-network-family-autoselection
       DATABASE_URL: postgresql://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
       DEPTH_BANDS_USD: ${DEPTH_BANDS_USD:-1000,5000,10000}

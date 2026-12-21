@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import '@fastify/cookie';
 import {
-  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -9,14 +8,17 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  Logger,
   Post,
   Query,
   Req,
   Res,
+  ServiceUnavailableException,
   UnauthorizedException,
   UseGuards,
   UsePipes,
 } from '@nestjs/common';
+import { sanitizeErrorMessage } from '@arb/config';
 import { Throttle } from '@nestjs/throttler';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { LoginWithGoogleUseCase } from '../../application/use-cases/login-with-google.use-case.js';
@@ -43,6 +45,7 @@ import { type AuthenticatedUser, CurrentUser, JwtAuthGuard } from './jwt-auth.gu
 
 const REFRESH_COOKIE_NAME = 'refreshToken';
 const OAUTH_STATE_COOKIE_NAME = 'oauth_state';
+const OAUTH_STATE_MAX_AGE_SECONDS = 600;
 const REFRESH_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 const AUTH_RATE_LIMIT = process.env['NODE_ENV'] === 'test' ? 200 : 10;
 const AUTH_REFRESH_LIMIT = process.env['NODE_ENV'] === 'test' ? 200 : 20;
@@ -54,6 +57,8 @@ export interface AuthResponseBody {
 
 @Controller('v1/auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
     @Inject(RegisterUserUseCase)
     private readonly registerUser: RegisterUserUseCase,
@@ -125,7 +130,7 @@ export class AuthController {
       secure: process.env['NODE_ENV'] === 'production',
       sameSite: 'lax',
       path: '/v1/auth/google',
-      maxAge: 300,
+      maxAge: OAUTH_STATE_MAX_AGE_SECONDS,
     });
     reply.status(HttpStatus.FOUND).redirect(url);
   }
@@ -148,31 +153,41 @@ export class AuthController {
     });
 
     if (oauthError) {
-      throw new UnauthorizedException(`Google OAuth error: ${oauthError}`);
+      this.redirectWithOAuthError(
+        reply,
+        oauthError === 'access_denied' ? 'access_denied' : 'auth_failed',
+      );
+      return;
     }
 
     if (!code || !state || !cookieState || state !== cookieState) {
-      throw new BadRequestException('Invalid Google OAuth callback state');
+      this.redirectWithOAuthError(reply, 'invalid_state');
+      return;
     }
 
-    const profile = await this.googleOAuth.exchangeCodeForProfile(code);
     try {
+      const profile = await this.googleOAuth.exchangeCodeForProfile(code);
       const session = await this.loginWithGoogle.execute(profile);
       this.setRefreshCookie(reply, session.refreshToken);
-      const rawFrontendUrl =
-        process.env['FRONTEND_URL'] ??
-        process.env['CORS_ORIGINS']?.split(',')[0]?.trim() ??
-        'http://localhost:5173';
-      const frontendUrl = rawFrontendUrl.replace(/\/+$/, '');
-      reply.status(HttpStatus.FOUND).redirect(`${frontendUrl}/auth/callback`);
+      reply.status(HttpStatus.FOUND).redirect(`${this.getFrontendUrl()}/auth/callback`);
     } catch (error) {
-      if (error instanceof InvalidCredentialsError) {
-        throw new UnauthorizedException(error.message);
+      if (error instanceof ServiceUnavailableException) {
+        this.redirectWithOAuthError(reply, 'provider_unavailable');
+        return;
       }
       if (error instanceof OAuthAccountConflictError) {
-        throw new ConflictException(error.message);
+        this.redirectWithOAuthError(reply, 'account_conflict');
+        return;
       }
-      throw error;
+      if (
+        error instanceof InvalidCredentialsError ||
+        error instanceof UnauthorizedException
+      ) {
+        this.redirectWithOAuthError(reply, 'auth_failed');
+        return;
+      }
+      this.logger.error(`Google OAuth callback error: ${sanitizeErrorMessage(error)}`);
+      this.redirectWithOAuthError(reply, 'auth_failed');
     }
   }
 
@@ -223,6 +238,26 @@ export class AuthController {
       throw new UnauthorizedException('User no longer exists');
     }
     return { user: toPublicUser(entity) };
+  }
+
+  private getFrontendUrl(): string {
+    const rawFrontendUrl =
+      process.env['FRONTEND_URL'] ??
+      process.env['CORS_ORIGINS']?.split(',')[0]?.trim() ??
+      'http://localhost:5173';
+    return rawFrontendUrl.replace(/\/+$/, '');
+  }
+
+  private redirectWithOAuthError(
+    reply: FastifyReply,
+    code:
+      | 'invalid_state'
+      | 'access_denied'
+      | 'provider_unavailable'
+      | 'account_conflict'
+      | 'auth_failed',
+  ): void {
+    reply.status(HttpStatus.FOUND).redirect(`${this.getFrontendUrl()}/login?oauth_error=${code}`);
   }
 
   private setRefreshCookie(reply: FastifyReply, token: string): void {

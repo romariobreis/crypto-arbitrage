@@ -279,4 +279,51 @@ describe('Auth API client & pages', () => {
     expect(expiredListener).toHaveBeenCalledTimes(1);
     unsub();
   });
+
+  it('displays localized message for known oauth_error query parameter', async () => {
+    globalThis.fetch = vi.fn(
+      async () => new Response(null, { status: 401 }),
+    ) as unknown as typeof fetch;
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={createTestQueryClient()}>
+          <MemoryRouter initialEntries={['/login?oauth_error=provider_unavailable']}>
+            <AuthProvider>
+              <LoginPage />
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        i18n.t('auth.oauthErrors.providerUnavailable'),
+      );
+    });
+  });
+
+  it('falls back to generic callback error for unknown oauth_error parameter', async () => {
+    globalThis.fetch = vi.fn(
+      async () => new Response(null, { status: 401 }),
+    ) as unknown as typeof fetch;
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={createTestQueryClient()}>
+          <MemoryRouter initialEntries={['/login?oauth_error=evil%3Cscript%3E']}>
+            <AuthProvider>
+              <LoginPage />
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('auth.callbackError'));
+      expect(screen.getByRole('alert')).not.toHaveTextContent('script');
+    });
+  });
 });

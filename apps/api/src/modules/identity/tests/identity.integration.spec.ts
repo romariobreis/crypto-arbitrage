@@ -1,9 +1,10 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import fastifyCookie from '@fastify/cookie';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../../../app.module.js';
 import { PrismaService } from '../../../common/database/prisma.service.js';
 import { GoogleOAuthService } from '../infra/http/google-oauth.service.js';
@@ -317,22 +318,43 @@ describe('Identity HTTP + Prisma Integration', () => {
     expect(startRes.statusCode).toBe(302);
     const stateCookie = extractCookie(startRes.headers['set-cookie'], 'oauth_state');
     expect(stateCookie?.value).toBeTruthy();
+    expect(stateCookie?.raw).toContain('Max-Age=600');
 
-    // Mismatched state -> 400
+    // Mismatched state -> 302 redirect to login with error code
     const badCallback = await app.inject({
       method: 'GET',
       url: '/v1/auth/google/callback?code=abc&state=wrong-state',
       cookies: { oauth_state: stateCookie!.value },
     });
-    expect(badCallback.statusCode).toBe(400);
+    expect(badCallback.statusCode).toBe(302);
+    expect(badCallback.headers['location']).toBe(
+      'http://localhost:5173/login?oauth_error=invalid_state',
+    );
 
-    // OAuth ?error= param -> 401
+    // OAuth ?error= param -> 302 redirect to login with error code
     const errorCallback = await app.inject({
       method: 'GET',
       url: '/v1/auth/google/callback?error=access_denied',
       cookies: { oauth_state: stateCookie!.value },
     });
-    expect(errorCallback.statusCode).toBe(401);
+    expect(errorCallback.statusCode).toBe(302);
+    expect(errorCallback.headers['location']).toBe(
+      'http://localhost:5173/login?oauth_error=access_denied',
+    );
+
+    // Provider unavailable -> 302 redirect to login with error code
+    vi.spyOn(app.get(GoogleOAuthService), 'exchangeCodeForProfile').mockRejectedValueOnce(
+      new ServiceUnavailableException('Google OAuth service is temporarily unavailable'),
+    );
+    const unavailableCallback = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/google/callback?code=valid-code&state=${stateCookie!.value}`,
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(unavailableCallback.statusCode).toBe(302);
+    expect(unavailableCallback.headers['location']).toBe(
+      'http://localhost:5173/login?oauth_error=provider_unavailable',
+    );
 
     // Valid callback -> 302 to frontend with refreshToken cookie
     const callbackRes = await app.inject({

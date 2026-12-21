@@ -1,22 +1,43 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Moon, Sun } from 'lucide-react';
 import { ApiError, apiClient } from '../../shared/api/client.js';
 import { setAppLocale, type SupportedLocale } from '../../shared/i18n/index.js';
 import { useTheme } from '../../shared/theme/useTheme.js';
 import { useAuth } from './AuthContext.js';
 
+const OAUTH_ERROR_KEY_MAP: Record<string, string> = {
+  invalid_state: 'auth.oauthErrors.invalidState',
+  access_denied: 'auth.oauthErrors.accessDenied',
+  provider_unavailable: 'auth.oauthErrors.providerUnavailable',
+  account_conflict: 'auth.oauthErrors.accountConflict',
+  auth_failed: 'auth.callbackError',
+};
+
 export function LoginPage() {
   const { t, i18n } = useTranslation();
   const { login } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    const oauthError = searchParams.get('oauth_error');
+    if (!oauthError) return null;
+    const key = OAUTH_ERROR_KEY_MAP[oauthError] ?? 'auth.callbackError';
+    return t(key);
+  });
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!searchParams.has('oauth_error')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('oauth_error');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

@@ -52,6 +52,12 @@
     "goToLogin": "Sign in",
     "callbackLoading": "Completing Google authentication...",
     "callbackError": "Could not complete Google sign in.",
+    "oauthErrors": {
+      "invalidState": "Google sign-in session expired or is invalid. Please try again.",
+      "accessDenied": "Google sign-in was canceled.",
+      "providerUnavailable": "Could not reach Google right now. Please try again shortly.",
+      "accountConflict": "This email is already linked to another Google account."
+    },
     "genericError": "Something went wrong. Check your credentials and try again."
   },
   "dashboard": {

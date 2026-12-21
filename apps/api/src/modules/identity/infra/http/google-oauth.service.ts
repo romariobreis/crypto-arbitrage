@@ -1,9 +1,11 @@
 import {
   Injectable,
+  Logger,
   Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { sanitizeErrorMessage } from '@arb/config';
 import { z } from 'zod';
 
 export interface GoogleUserProfile {
@@ -28,12 +30,20 @@ const GoogleUserInfoResponseSchema = z.object({
 
 @Injectable()
 export class GoogleOAuthService {
+  private readonly logger = new Logger(GoogleOAuthService.name);
   private readonly clientId: string;
   private readonly clientSecret: string;
   private readonly callbackUrl: string;
+  private readonly retryDelayMs: number;
 
   constructor(
-    @Optional() options?: { clientId?: string; clientSecret?: string; callbackUrl?: string },
+    @Optional()
+    options?: {
+      clientId?: string;
+      clientSecret?: string;
+      callbackUrl?: string;
+      retryDelayMs?: number;
+    },
   ) {
     this.clientId = options?.clientId ?? process.env['GOOGLE_CLIENT_ID'] ?? '';
     this.clientSecret = options?.clientSecret ?? process.env['GOOGLE_CLIENT_SECRET'] ?? '';
@@ -41,6 +51,7 @@ export class GoogleOAuthService {
       options?.callbackUrl ??
       process.env['GOOGLE_CALLBACK_URL'] ??
       'http://localhost:3000/v1/auth/google/callback';
+    this.retryDelayMs = options?.retryDelayMs ?? 300;
   }
 
   buildAuthorizationUrl(state: string): string {
@@ -66,18 +77,22 @@ export class GoogleOAuthService {
       throw new ServiceUnavailableException('Google OAuth2 is not configured');
     }
 
-    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        code,
-        client_id: this.clientId,
-        client_secret: this.clientSecret,
-        redirect_uri: this.callbackUrl,
-        grant_type: 'authorization_code',
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
+    const tokenRes = await this.fetchWithRetry(
+      'https://oauth2.googleapis.com/token',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          code,
+          client_id: this.clientId,
+          client_secret: this.clientSecret,
+          redirect_uri: this.callbackUrl,
+          grant_type: 'authorization_code',
+        }),
+      },
+      'token',
+      [code],
+    );
 
     if (!tokenRes.ok) {
       throw new UnauthorizedException('Failed to exchange Google OAuth code');
@@ -88,12 +103,16 @@ export class GoogleOAuthService {
       throw new UnauthorizedException('Google OAuth access token missing');
     }
 
-    const profileRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
-      headers: {
-        Authorization: `Bearer ${tokenData.data.access_token}`,
+    const profileRes = await this.fetchWithRetry(
+      'https://openidconnect.googleapis.com/v1/userinfo',
+      {
+        headers: {
+          Authorization: `Bearer ${tokenData.data.access_token}`,
+        },
       },
-      signal: AbortSignal.timeout(8000),
-    });
+      'userinfo',
+      [tokenData.data.access_token],
+    );
 
     if (!profileRes.ok) {
       throw new UnauthorizedException('Failed to fetch Google user profile');
@@ -111,5 +130,30 @@ export class GoogleOAuthService {
       name: profile.data.name ?? profile.data.email,
       avatarUrl: profile.data.picture ?? null,
     };
+  }
+
+  private async fetchWithRetry(
+    url: string,
+    init: RequestInit,
+    label: string,
+    secrets: string[] = [],
+  ): Promise<Response> {
+    const maxAttempts = 2;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await fetch(url, {
+          ...init,
+          signal: AbortSignal.timeout(10_000),
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Google OAuth ${label} fetch failed (attempt ${attempt}/${maxAttempts}): ${sanitizeErrorMessage(error, { secrets: [this.clientSecret, ...secrets] })}`,
+        );
+        if (attempt < maxAttempts && this.retryDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, this.retryDelayMs));
+        }
+      }
+    }
+    throw new ServiceUnavailableException('Google OAuth service is temporarily unavailable');
   }
 }
