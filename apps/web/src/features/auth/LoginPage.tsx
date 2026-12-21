@@ -7,13 +7,18 @@ import { setAppLocale, type SupportedLocale } from '../../shared/i18n/index.js';
 import { useTheme } from '../../shared/theme/useTheme.js';
 import { useAuth } from './AuthContext.js';
 
-const OAUTH_ERROR_KEY_MAP: Record<string, string> = {
-  invalid_state: 'auth.oauthErrors.invalidState',
-  access_denied: 'auth.oauthErrors.accessDenied',
-  provider_unavailable: 'auth.oauthErrors.providerUnavailable',
-  account_conflict: 'auth.oauthErrors.accountConflict',
-  auth_failed: 'auth.callbackError',
-};
+const OAUTH_ERROR_KEY_MAP = new Map<string, string>([
+  ['invalid_state', 'auth.oauthErrors.invalidState'],
+  ['access_denied', 'auth.oauthErrors.accessDenied'],
+  ['provider_unavailable', 'auth.oauthErrors.providerUnavailable'],
+  ['account_conflict', 'auth.oauthErrors.accountConflict'],
+  ['auth_failed', 'auth.callbackError'],
+]);
+
+function resolveOAuthErrorKey(code: string | null): string | null {
+  if (!code) return null;
+  return OAUTH_ERROR_KEY_MAP.get(code) ?? 'auth.callbackError';
+}
 
 export function LoginPage() {
   const { t, i18n } = useTranslation();
@@ -24,24 +29,29 @@ export function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(() => {
-    const oauthError = searchParams.get('oauth_error');
-    if (!oauthError) return null;
-    const key = OAUTH_ERROR_KEY_MAP[oauthError] ?? 'auth.callbackError';
-    return t(key);
-  });
+  const [error, setError] = useState<string | null>(null);
+  const [oauthErrorKey, setOauthErrorKey] = useState<string | null>(() =>
+    resolveOAuthErrorKey(searchParams.get('oauth_error')),
+  );
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!searchParams.has('oauth_error')) return;
+    const rawCode = searchParams.get('oauth_error');
+    if (rawCode) {
+      setOauthErrorKey(resolveOAuthErrorKey(rawCode));
+    }
     const next = new URLSearchParams(searchParams);
     next.delete('oauth_error');
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 
+  const alertMessage = error ?? (oauthErrorKey ? t(oauthErrorKey) : null);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setOauthErrorKey(null);
     setSubmitting(true);
     try {
       await login({ email, password });
@@ -89,12 +99,12 @@ export function LoginPage() {
           role="alert"
           aria-live="assertive"
           className={
-            error
+            alertMessage
               ? 'mb-4 rounded-lg border border-[var(--accent-rose)]/40 bg-[var(--accent-rose)]/10 px-3 py-2 text-sm text-[var(--accent-rose)]'
               : 'sr-only'
           }
         >
-          {error ?? ''}
+          {alertMessage ?? ''}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">

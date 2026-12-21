@@ -1,7 +1,7 @@
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -12,7 +12,7 @@ import {
   refreshAccessSession,
   setAccessToken,
 } from '../../shared/api/client.js';
-import i18n from '../../shared/i18n/index.js';
+import i18n, { setAppLocale } from '../../shared/i18n/index.js';
 import { AuthProvider } from './AuthContext.js';
 import { AuthCallbackPage } from './AuthCallbackPage.js';
 import { LoginPage } from './LoginPage.js';
@@ -25,8 +25,10 @@ function createTestQueryClient() {
 describe('Auth API client & pages', () => {
   const originalFetch = globalThis.fetch;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     setAccessToken(null);
+    localStorage.clear();
+    await i18n.changeLanguage('pt-BR');
   });
 
   afterEach(() => {
@@ -280,10 +282,47 @@ describe('Auth API client & pages', () => {
     unsub();
   });
 
-  it('displays localized message for known oauth_error query parameter', async () => {
+  it('displays localized message for known oauth_error codes without marking inputs invalid', async () => {
     globalThis.fetch = vi.fn(
       async () => new Response(null, { status: 401 }),
     ) as unknown as typeof fetch;
+
+    const cases: Array<[string, string]> = [
+      ['invalid_state', 'Sessão de login com Google expirada ou inválida. Tente entrar novamente.'],
+      ['access_denied', 'Login com Google cancelado.'],
+      [
+        'provider_unavailable',
+        'Não foi possível conectar ao Google no momento. Tente novamente em instantes.',
+      ],
+      ['account_conflict', 'Esta conta de e-mail já está vinculada a outro perfil Google.'],
+      ['auth_failed', 'Não foi possível concluir o login com Google.'],
+    ];
+
+    for (const [code, expected] of cases) {
+      const { unmount } = render(
+        <I18nextProvider i18n={i18n}>
+          <QueryClientProvider client={createTestQueryClient()}>
+            <MemoryRouter initialEntries={[`/login?oauth_error=${code}`]}>
+              <AuthProvider>
+                <LoginPage />
+              </AuthProvider>
+            </MemoryRouter>
+          </QueryClientProvider>
+        </I18nextProvider>,
+      );
+
+      expect(screen.getByRole('alert').textContent).toBe(expected);
+      expect(screen.getByTestId('login-email')).toHaveAttribute('aria-invalid', 'false');
+      expect(screen.getByTestId('login-password')).toHaveAttribute('aria-invalid', 'false');
+      unmount();
+    }
+  });
+
+  it('re-translates oauth_error banner on locale change and clears it on form submit', async () => {
+    globalThis.fetch = vi.fn(
+      async () => new Response(null, { status: 401 }),
+    ) as unknown as typeof fetch;
+    const user = userEvent.setup();
 
     render(
       <I18nextProvider i18n={i18n}>
@@ -297,14 +336,60 @@ describe('Auth API client & pages', () => {
       </I18nextProvider>,
     );
 
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Não foi possível conectar ao Google no momento. Tente novamente em instantes.',
+    );
+
+    await act(async () => {
+      await setAppLocale('en');
+    });
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Could not reach Google right now. Please try again shortly.',
+    );
+
+    await user.type(screen.getByTestId('login-email'), 'u1@test.com');
+    await user.type(screen.getByTestId('login-password'), 'StrongPass123!');
+    await user.click(screen.getByTestId('login-submit'));
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(
-        i18n.t('auth.oauthErrors.providerUnavailable'),
+      expect(screen.getByRole('alert').textContent).not.toBe(
+        'Could not reach Google right now. Please try again shortly.',
       );
     });
   });
 
-  it('falls back to generic callback error for unknown oauth_error parameter', async () => {
+  it('rejects prototype keys and unknown oauth_error values using fallback message', async () => {
+    globalThis.fetch = vi.fn(
+      async () => new Response(null, { status: 401 }),
+    ) as unknown as typeof fetch;
+
+    for (const raw of [
+      'evil%3Cscript%3E',
+      '__proto__',
+      'constructor',
+      'toString',
+      'valueOf',
+      'hasOwnProperty',
+    ]) {
+      const { unmount } = render(
+        <I18nextProvider i18n={i18n}>
+          <QueryClientProvider client={createTestQueryClient()}>
+            <MemoryRouter initialEntries={[`/login?oauth_error=${raw}`]}>
+              <AuthProvider>
+                <LoginPage />
+              </AuthProvider>
+            </MemoryRouter>
+          </QueryClientProvider>
+        </I18nextProvider>,
+      );
+
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Não foi possível concluir o login com Google.',
+      );
+      unmount();
+    }
+  });
+
+  it('ignores empty oauth_error query parameter', async () => {
     globalThis.fetch = vi.fn(
       async () => new Response(null, { status: 401 }),
     ) as unknown as typeof fetch;
@@ -312,7 +397,7 @@ describe('Auth API client & pages', () => {
     render(
       <I18nextProvider i18n={i18n}>
         <QueryClientProvider client={createTestQueryClient()}>
-          <MemoryRouter initialEntries={['/login?oauth_error=evil%3Cscript%3E']}>
+          <MemoryRouter initialEntries={['/login?oauth_error=']}>
             <AuthProvider>
               <LoginPage />
             </AuthProvider>
@@ -321,9 +406,6 @@ describe('Auth API client & pages', () => {
       </I18nextProvider>,
     );
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('auth.callbackError'));
-      expect(screen.getByRole('alert')).not.toHaveTextContent('script');
-    });
+    expect(screen.getByRole('alert').textContent).toBe('');
   });
 });

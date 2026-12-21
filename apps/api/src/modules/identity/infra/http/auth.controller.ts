@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import '@fastify/cookie';
 import {
   Body,
@@ -46,6 +46,8 @@ import { type AuthenticatedUser, CurrentUser, JwtAuthGuard } from './jwt-auth.gu
 const REFRESH_COOKIE_NAME = 'refreshToken';
 const OAUTH_STATE_COOKIE_NAME = 'oauth_state';
 const OAUTH_STATE_MAX_AGE_SECONDS = 600;
+const MAX_OAUTH_STATE_LENGTH = 256;
+const MAX_OAUTH_CODE_LENGTH = 2048;
 const REFRESH_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 const AUTH_RATE_LIMIT = process.env['NODE_ENV'] === 'test' ? 200 : 10;
 const AUTH_REFRESH_LIMIT = process.env['NODE_ENV'] === 'test' ? 200 : 20;
@@ -138,13 +140,24 @@ export class AuthController {
   @Get('google/callback')
   @Throttle({ default: { limit: AUTH_REFRESH_LIMIT, ttl: 60_000 } })
   async googleCallback(
-    @Query('code') code: string | undefined,
-    @Query('state') state: string | undefined,
-    @Query('error') oauthError: string | undefined,
+    @Query('code') code: unknown,
+    @Query('state') state: unknown,
+    @Query('error') oauthError: unknown,
     @Req() request: FastifyRequest,
     @Res() reply: FastifyReply,
   ): Promise<void> {
     const cookieState = request.cookies[OAUTH_STATE_COOKIE_NAME];
+    if (
+      typeof state !== 'string' ||
+      state.length === 0 ||
+      state.length > MAX_OAUTH_STATE_LENGTH ||
+      typeof cookieState !== 'string' ||
+      !this.isValidState(state, cookieState)
+    ) {
+      this.redirectWithOAuthError(reply, 'invalid_state');
+      return;
+    }
+
     reply.clearCookie(OAUTH_STATE_COOKIE_NAME, {
       httpOnly: true,
       secure: process.env['NODE_ENV'] === 'production',
@@ -152,7 +165,7 @@ export class AuthController {
       path: '/v1/auth/google',
     });
 
-    if (oauthError) {
+    if (typeof oauthError === 'string' && oauthError.length > 0) {
       this.redirectWithOAuthError(
         reply,
         oauthError === 'access_denied' ? 'access_denied' : 'auth_failed',
@@ -160,7 +173,7 @@ export class AuthController {
       return;
     }
 
-    if (!code || !state || !cookieState || state !== cookieState) {
+    if (typeof code !== 'string' || code.length === 0 || code.length > MAX_OAUTH_CODE_LENGTH) {
       this.redirectWithOAuthError(reply, 'invalid_state');
       return;
     }
@@ -172,6 +185,9 @@ export class AuthController {
       reply.status(HttpStatus.FOUND).redirect(`${this.getFrontendUrl()}/auth/callback`);
     } catch (error) {
       if (error instanceof ServiceUnavailableException) {
+        this.logger.warn(
+          `Google OAuth unavailable: ${sanitizeErrorMessage(error, { secrets: [code] })}`,
+        );
         this.redirectWithOAuthError(reply, 'provider_unavailable');
         return;
       }
@@ -180,10 +196,15 @@ export class AuthController {
         return;
       }
       if (error instanceof InvalidCredentialsError || error instanceof UnauthorizedException) {
+        this.logger.warn(
+          `Google OAuth rejected: ${sanitizeErrorMessage(error, { secrets: [code] })}`,
+        );
         this.redirectWithOAuthError(reply, 'auth_failed');
         return;
       }
-      this.logger.error(`Google OAuth callback error: ${sanitizeErrorMessage(error)}`);
+      this.logger.error(
+        `Google OAuth callback error: ${sanitizeErrorMessage(error, { secrets: [code] })}`,
+      );
       this.redirectWithOAuthError(reply, 'auth_failed');
     }
   }
@@ -237,10 +258,19 @@ export class AuthController {
     return { user: toPublicUser(entity) };
   }
 
+  private isValidState(state: string, cookieState: string): boolean {
+    const stateBuf = Buffer.from(state, 'utf8');
+    const cookieBuf = Buffer.from(cookieState, 'utf8');
+    if (stateBuf.length !== cookieBuf.length) {
+      return false;
+    }
+    return timingSafeEqual(stateBuf, cookieBuf);
+  }
+
   private getFrontendUrl(): string {
     const rawFrontendUrl =
-      process.env['FRONTEND_URL'] ??
-      process.env['CORS_ORIGINS']?.split(',')[0]?.trim() ??
+      process.env['FRONTEND_URL']?.trim() ||
+      process.env['CORS_ORIGINS']?.split(',')[0]?.trim() ||
       'http://localhost:5173';
     return rawFrontendUrl.replace(/\/+$/, '');
   }

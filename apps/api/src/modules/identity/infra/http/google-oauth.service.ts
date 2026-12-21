@@ -16,6 +16,36 @@ export interface GoogleUserProfile {
   avatarUrl: string | null;
 }
 
+const PRE_CONNECT_ERROR_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+const REQUEST_TIMEOUT_MS = 7_000;
+const DEFAULT_RETRY_DELAY_MS = 300;
+const MAX_RETRY_ATTEMPTS = 2;
+
+function isPreConnectNetworkError(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== 'object' || depth > 5) {
+    return false;
+  }
+  const errObj = error as { code?: unknown; cause?: unknown; errors?: unknown };
+  if (typeof errObj.code === 'string' && PRE_CONNECT_ERROR_CODES.has(errObj.code)) {
+    return true;
+  }
+  if (Array.isArray(errObj.errors) && errObj.errors.length > 0) {
+    return errObj.errors.every((inner) => isPreConnectNetworkError(inner, depth + 1));
+  }
+  if (errObj.cause !== undefined) {
+    return isPreConnectNetworkError(errObj.cause, depth + 1);
+  }
+  return false;
+}
+
 const GoogleTokenResponseSchema = z.object({
   access_token: z.string().min(1),
 });
@@ -51,11 +81,17 @@ export class GoogleOAuthService {
       options?.callbackUrl ??
       process.env['GOOGLE_CALLBACK_URL'] ??
       'http://localhost:3000/v1/auth/google/callback';
-    this.retryDelayMs = options?.retryDelayMs ?? 300;
+    this.retryDelayMs =
+      typeof options?.retryDelayMs === 'number' &&
+      Number.isFinite(options.retryDelayMs) &&
+      options.retryDelayMs >= 0
+        ? options.retryDelayMs
+        : DEFAULT_RETRY_DELAY_MS;
   }
 
   buildAuthorizationUrl(state: string): string {
     if (!this.clientId || !this.clientSecret) {
+      this.logger.error('Google OAuth2 credentials are not configured');
       throw new ServiceUnavailableException('Google OAuth2 is not configured');
     }
 
@@ -74,6 +110,7 @@ export class GoogleOAuthService {
 
   async exchangeCodeForProfile(code: string): Promise<GoogleUserProfile> {
     if (!this.clientId || !this.clientSecret) {
+      this.logger.error('Google OAuth2 credentials are not configured');
       throw new ServiceUnavailableException('Google OAuth2 is not configured');
     }
 
@@ -91,15 +128,21 @@ export class GoogleOAuthService {
         }),
       },
       'token',
-      [code],
+      { retryPolicy: 'pre-connect', secrets: [code] },
     );
 
     if (!tokenRes.ok) {
+      this.logger.warn(`Google OAuth token returned HTTP ${tokenRes.status}`);
+      if (tokenRes.status >= 500 || tokenRes.status === 429) {
+        throw new ServiceUnavailableException('Google OAuth service is temporarily unavailable');
+      }
       throw new UnauthorizedException('Failed to exchange Google OAuth code');
     }
 
-    const tokenData = GoogleTokenResponseSchema.safeParse(await tokenRes.json());
+    const tokenJson = await this.readJsonSafely(tokenRes, 'token', [code]);
+    const tokenData = GoogleTokenResponseSchema.safeParse(tokenJson);
     if (!tokenData.success) {
+      this.logger.warn('Google OAuth token response missing access_token');
       throw new UnauthorizedException('Google OAuth access token missing');
     }
 
@@ -111,15 +154,23 @@ export class GoogleOAuthService {
         },
       },
       'userinfo',
-      [tokenData.data.access_token],
+      { retryPolicy: 'any-network', secrets: [code, tokenData.data.access_token] },
     );
 
     if (!profileRes.ok) {
+      this.logger.warn(`Google OAuth userinfo returned HTTP ${profileRes.status}`);
+      if (profileRes.status >= 500 || profileRes.status === 429) {
+        throw new ServiceUnavailableException('Google OAuth service is temporarily unavailable');
+      }
       throw new UnauthorizedException('Failed to fetch Google user profile');
     }
 
-    const profile = GoogleUserInfoResponseSchema.safeParse(await profileRes.json());
+    const profileJson = await this.readJsonSafely(profileRes, 'userinfo', [
+      tokenData.data.access_token,
+    ]);
+    const profile = GoogleUserInfoResponseSchema.safeParse(profileJson);
     if (!profile.success) {
+      this.logger.warn('Google OAuth userinfo response failed schema validation');
       throw new UnauthorizedException('Incomplete Google user profile');
     }
 
@@ -132,24 +183,45 @@ export class GoogleOAuthService {
     };
   }
 
+  private async readJsonSafely(
+    response: Response,
+    label: string,
+    secrets: string[] = [],
+  ): Promise<unknown> {
+    try {
+      return await response.json();
+    } catch (error) {
+      this.logger.warn(
+        `Google OAuth ${label} JSON parse failed: ${sanitizeErrorMessage(error, { secrets: [this.clientSecret, ...secrets] })}`,
+      );
+      throw new ServiceUnavailableException('Google OAuth service returned an invalid response');
+    }
+  }
+
   private async fetchWithRetry(
     url: string,
     init: RequestInit,
     label: string,
-    secrets: string[] = [],
+    options: { retryPolicy: 'pre-connect' | 'any-network'; secrets?: string[] },
   ): Promise<Response> {
-    const maxAttempts = 2;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const secrets = [this.clientSecret, ...(options.secrets ?? [])];
+    for (let attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
       try {
         return await fetch(url, {
           ...init,
-          signal: AbortSignal.timeout(10_000),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
       } catch (error) {
+        const canRetry =
+          attempt < MAX_RETRY_ATTEMPTS &&
+          (options.retryPolicy === 'any-network' || isPreConnectNetworkError(error));
         this.logger.warn(
-          `Google OAuth ${label} fetch failed (attempt ${attempt}/${maxAttempts}): ${sanitizeErrorMessage(error, { secrets: [this.clientSecret, ...secrets] })}`,
+          `Google OAuth ${label} fetch failed (attempt ${attempt}/${MAX_RETRY_ATTEMPTS}): ${sanitizeErrorMessage(error, { secrets })}`,
         );
-        if (attempt < maxAttempts && this.retryDelayMs > 0) {
+        if (!canRetry) {
+          break;
+        }
+        if (this.retryDelayMs > 0) {
           await new Promise((resolve) => setTimeout(resolve, this.retryDelayMs));
         }
       }

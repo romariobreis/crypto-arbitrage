@@ -1,12 +1,14 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import fastifyCookie from '@fastify/cookie';
-import { ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../../../app.module.js';
 import { PrismaService } from '../../../common/database/prisma.service.js';
+import { OAuthAccountConflictError } from '../domain/errors/identity.errors.js';
+import { LoginWithGoogleUseCase } from '../application/use-cases/login-with-google.use-case.js';
 import { GoogleOAuthService } from '../infra/http/google-oauth.service.js';
 
 function extractCookie(
@@ -70,6 +72,10 @@ describe('Identity HTTP + Prisma Integration', () => {
 
     prisma = app.get(PrismaService);
     testEmails.push(mockGoogleProfile.email);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   afterAll(async () => {
@@ -318,7 +324,23 @@ describe('Identity HTTP + Prisma Integration', () => {
     expect(startRes.statusCode).toBe(302);
     const stateCookie = extractCookie(startRes.headers['set-cookie'], 'oauth_state');
     expect(stateCookie?.value).toBeTruthy();
-    expect(stateCookie?.raw).toContain('Max-Age=600');
+    expect(stateCookie?.raw).toMatch(/Max-Age=600(?:;|$)/);
+    expect(stateCookie?.raw).toContain('HttpOnly');
+    expect(stateCookie?.raw).toContain('SameSite=Lax');
+    expect(stateCookie?.raw).toContain('Path=/v1/auth/google');
+
+    // Forged ?error=access_denied without valid state -> invalid_state and cookie NOT cleared
+    const forgedError = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/google/callback?error=access_denied',
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(forgedError.statusCode).toBe(302);
+    expect(forgedError.headers['location']).toBe(
+      'http://localhost:5173/login?oauth_error=invalid_state',
+    );
+    expect(extractCookie(forgedError.headers['set-cookie'], 'oauth_state')).toBeNull();
+    expect(extractCookie(forgedError.headers['set-cookie'], 'refreshToken')).toBeNull();
 
     // Mismatched state -> 302 redirect to login with error code
     const badCallback = await app.inject({
@@ -331,18 +353,42 @@ describe('Identity HTTP + Prisma Integration', () => {
       'http://localhost:5173/login?oauth_error=invalid_state',
     );
 
-    // OAuth ?error= param -> 302 redirect to login with error code
+    // Duplicate code param -> invalid_state
+    const dupCode = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/google/callback?code=a&code=b&state=${stateCookie!.value}`,
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(dupCode.statusCode).toBe(302);
+    expect(dupCode.headers['location']).toBe(
+      'http://localhost:5173/login?oauth_error=invalid_state',
+    );
+
+    // OAuth ?error=access_denied with valid state -> 302 access_denied and clears oauth_state
     const errorCallback = await app.inject({
       method: 'GET',
-      url: '/v1/auth/google/callback?error=access_denied',
+      url: `/v1/auth/google/callback?error=access_denied&state=${stateCookie!.value}`,
       cookies: { oauth_state: stateCookie!.value },
     });
     expect(errorCallback.statusCode).toBe(302);
     expect(errorCallback.headers['location']).toBe(
       'http://localhost:5173/login?oauth_error=access_denied',
     );
+    expect(extractCookie(errorCallback.headers['set-cookie'], 'oauth_state')?.value).toBe('');
+
+    // Non-access_denied OAuth error -> auth_failed
+    const serverErrorCallback = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/google/callback?error=server_error&state=${stateCookie!.value}`,
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(serverErrorCallback.statusCode).toBe(302);
+    expect(serverErrorCallback.headers['location']).toBe(
+      'http://localhost:5173/login?oauth_error=auth_failed',
+    );
 
     // Provider unavailable -> 302 redirect to login with error code
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
     vi.spyOn(app.get(GoogleOAuthService), 'exchangeCodeForProfile').mockRejectedValueOnce(
       new ServiceUnavailableException('Google OAuth service is temporarily unavailable'),
     );
@@ -355,6 +401,53 @@ describe('Identity HTTP + Prisma Integration', () => {
     expect(unavailableCallback.headers['location']).toBe(
       'http://localhost:5173/login?oauth_error=provider_unavailable',
     );
+    expect(extractCookie(unavailableCallback.headers['set-cookie'], 'refreshToken')).toBeNull();
+
+    // Account conflict -> account_conflict
+    vi.spyOn(app.get(LoginWithGoogleUseCase), 'execute').mockRejectedValueOnce(
+      new OAuthAccountConflictError(),
+    );
+    const conflictCallback = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/google/callback?code=valid-code&state=${stateCookie!.value}`,
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(conflictCallback.statusCode).toBe(302);
+    expect(conflictCallback.headers['location']).toBe(
+      'http://localhost:5173/login?oauth_error=account_conflict',
+    );
+
+    // Unauthorized -> auth_failed
+    vi.spyOn(app.get(GoogleOAuthService), 'exchangeCodeForProfile').mockRejectedValueOnce(
+      new UnauthorizedException('bad code'),
+    );
+    const unauthCallback = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/google/callback?code=valid-code&state=${stateCookie!.value}`,
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(unauthCallback.statusCode).toBe(302);
+    expect(unauthCallback.headers['location']).toBe(
+      'http://localhost:5173/login?oauth_error=auth_failed',
+    );
+
+    // Unexpected error -> logs sanitized error and redirects auth_failed
+    const errorLogSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    const secretCode = 'secret-oauth-code-999';
+    vi.spyOn(app.get(GoogleOAuthService), 'exchangeCodeForProfile').mockRejectedValueOnce(
+      new Error(`boom ${secretCode}`),
+    );
+    const unexpectedCallback = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/google/callback?code=${secretCode}&state=${stateCookie!.value}`,
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(unexpectedCallback.statusCode).toBe(302);
+    expect(unexpectedCallback.headers['location']).toBe(
+      'http://localhost:5173/login?oauth_error=auth_failed',
+    );
+    expect(errorLogSpy).toHaveBeenCalled();
+    expect(String(errorLogSpy.mock.calls[0]?.[0])).not.toContain(secretCode);
 
     // Valid callback -> 302 to frontend with refreshToken cookie
     const callbackRes = await app.inject({
