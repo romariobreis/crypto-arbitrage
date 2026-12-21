@@ -7,6 +7,7 @@ RUN apk add --no-cache openssl libc6-compat \
 WORKDIR /app
 
 FROM base AS builder
+ENV NODE_OPTIONS="--dns-result-order=ipv4first"
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/domain/package.json ./packages/domain/
 COPY packages/config/package.json ./packages/config/
@@ -19,7 +20,10 @@ COPY apps/arbitrage-engine/package.json ./apps/arbitrage-engine/
 COPY apps/web/package.json ./apps/web/
 COPY e2e/package.json ./e2e/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+  --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
   pnpm config set store-dir /pnpm/store \
+  && pnpm config set cache-dir /root/.cache/pnpm \
+  && pnpm config set prefer-offline true \
   && pnpm config set network-concurrency 4 \
   && pnpm config set fetch-retries 5 \
   && pnpm config set fetch-retry-mintimeout 5000 \
@@ -31,6 +35,7 @@ ARG APP_NAME=ingestion
 COPY packages ./packages
 COPY apps ./apps
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+  --mount=type=cache,id=pnpm-cache,target=/root/.cache/pnpm \
   pnpm --filter @arb/domain build \
   && pnpm --filter @arb/config build \
   && pnpm --filter @arb/contracts build \
