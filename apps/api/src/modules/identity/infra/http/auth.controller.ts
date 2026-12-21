@@ -165,7 +165,7 @@ export class AuthController {
       path: '/v1/auth/google',
     });
 
-    if (typeof oauthError === 'string' && oauthError.length > 0) {
+    if (oauthError !== undefined && oauthError !== '') {
       this.redirectWithOAuthError(
         reply,
         oauthError === 'access_denied' ? 'access_denied' : 'auth_failed',
@@ -174,7 +174,7 @@ export class AuthController {
     }
 
     if (typeof code !== 'string' || code.length === 0 || code.length > MAX_OAUTH_CODE_LENGTH) {
-      this.redirectWithOAuthError(reply, 'invalid_state');
+      this.redirectWithOAuthError(reply, 'auth_failed');
       return;
     }
 
@@ -268,11 +268,14 @@ export class AuthController {
   }
 
   private getFrontendUrl(): string {
+    const corsFirst = process.env['CORS_ORIGINS']
+      ?.split(',')
+      .map((s) => s.trim())
+      .find(Boolean);
     const rawFrontendUrl =
-      process.env['FRONTEND_URL']?.trim() ||
-      process.env['CORS_ORIGINS']?.split(',')[0]?.trim() ||
-      'http://localhost:5173';
-    return rawFrontendUrl.replace(/\/+$/, '');
+      process.env['FRONTEND_URL']?.trim() || corsFirst || 'http://localhost:5173';
+    const normalized = rawFrontendUrl.replace(/\/+$/, '');
+    return normalized || 'http://localhost:5173';
   }
 
   private redirectWithOAuthError(

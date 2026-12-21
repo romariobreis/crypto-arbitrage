@@ -22,7 +22,6 @@ const PRE_CONNECT_ERROR_CODES = new Set([
   'ECONNREFUSED',
   'ENETUNREACH',
   'EHOSTUNREACH',
-  'UND_ERR_CONNECT_TIMEOUT',
 ]);
 
 const REQUEST_TIMEOUT_MS = 7_000;
@@ -139,7 +138,7 @@ export class GoogleOAuthService {
       throw new UnauthorizedException('Failed to exchange Google OAuth code');
     }
 
-    const tokenJson = await this.readJsonSafely(tokenRes, 'token', [code]);
+    const tokenJson = await this.readJsonSafely(tokenRes, 'token');
     const tokenData = GoogleTokenResponseSchema.safeParse(tokenJson);
     if (!tokenData.success) {
       this.logger.warn('Google OAuth token response missing access_token');
@@ -165,9 +164,7 @@ export class GoogleOAuthService {
       throw new UnauthorizedException('Failed to fetch Google user profile');
     }
 
-    const profileJson = await this.readJsonSafely(profileRes, 'userinfo', [
-      tokenData.data.access_token,
-    ]);
+    const profileJson = await this.readJsonSafely(profileRes, 'userinfo');
     const profile = GoogleUserInfoResponseSchema.safeParse(profileJson);
     if (!profile.success) {
       this.logger.warn('Google OAuth userinfo response failed schema validation');
@@ -183,16 +180,14 @@ export class GoogleOAuthService {
     };
   }
 
-  private async readJsonSafely(
-    response: Response,
-    label: string,
-    secrets: string[] = [],
-  ): Promise<unknown> {
+  private async readJsonSafely(response: Response, label: string): Promise<unknown> {
     try {
       return await response.json();
     } catch (error) {
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      const contentType = response.headers.get('content-type')?.split(';')[0]?.trim() || 'unknown';
       this.logger.warn(
-        `Google OAuth ${label} JSON parse failed: ${sanitizeErrorMessage(error, { secrets: [this.clientSecret, ...secrets] })}`,
+        `Google OAuth ${label} body read failed (${errorName}, HTTP ${response.status}, content-type=${contentType})`,
       );
       throw new ServiceUnavailableException('Google OAuth service returned an invalid response');
     }

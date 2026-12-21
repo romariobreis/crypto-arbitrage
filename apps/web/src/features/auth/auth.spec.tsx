@@ -1,5 +1,5 @@
 import { I18nextProvider } from 'react-i18next';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -12,7 +12,7 @@ import {
   refreshAccessSession,
   setAccessToken,
 } from '../../shared/api/client.js';
-import i18n, { setAppLocale } from '../../shared/i18n/index.js';
+import i18n from '../../shared/i18n/index.js';
 import { AuthProvider } from './AuthContext.js';
 import { AuthCallbackPage } from './AuthCallbackPage.js';
 import { LoginPage } from './LoginPage.js';
@@ -313,15 +313,63 @@ describe('Auth API client & pages', () => {
 
       expect(screen.getByRole('alert').textContent).toBe(expected);
       expect(screen.getByTestId('login-email')).toHaveAttribute('aria-invalid', 'false');
+      expect(screen.getByTestId('login-email')).not.toHaveAttribute('aria-describedby');
       expect(screen.getByTestId('login-password')).toHaveAttribute('aria-invalid', 'false');
+      expect(screen.getByTestId('login-password')).not.toHaveAttribute('aria-describedby');
       unmount();
     }
   });
 
-  it('re-translates oauth_error banner on locale change and clears it on form submit', async () => {
+  it('strips oauth_error from URL with REPLACE navigation while preserving sibling params', async () => {
     globalThis.fetch = vi.fn(
       async () => new Response(null, { status: 401 }),
     ) as unknown as typeof fetch;
+
+    function LocationProbe() {
+      const location = useLocation();
+      const navType = useNavigationType();
+      return (
+        <>
+          <div data-testid="loc-search">{location.search}</div>
+          <div data-testid="loc-nav-type">{navType}</div>
+        </>
+      );
+    }
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={createTestQueryClient()}>
+          <MemoryRouter initialEntries={['/login?foo=bar&oauth_error=access_denied']}>
+            <AuthProvider>
+              <LoginPage />
+              <LocationProbe />
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByRole('alert').textContent).toBe('Login com Google cancelado.');
+    await waitFor(() => {
+      expect(screen.getByTestId('loc-search').textContent).toBe('?foo=bar');
+      expect(screen.getByTestId('loc-nav-type').textContent).toBe('REPLACE');
+    });
+  });
+
+  it('re-translates oauth_error banner on locale change and clears it on successful submit', async () => {
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/v1/auth/login')) {
+        return new Response(
+          JSON.stringify({
+            accessToken: 'jwt-ok',
+            user: { id: 'u1', email: 'u1@test.com', name: 'Alice', role: 'USER' },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(null, { status: 401 });
+    }) as unknown as typeof fetch;
     const user = userEvent.setup();
 
     render(
@@ -341,7 +389,7 @@ describe('Auth API client & pages', () => {
     );
 
     await act(async () => {
-      await setAppLocale('en');
+      await i18n.changeLanguage('en');
     });
     expect(screen.getByRole('alert').textContent).toBe(
       'Could not reach Google right now. Please try again shortly.',
@@ -351,8 +399,44 @@ describe('Auth API client & pages', () => {
     await user.type(screen.getByTestId('login-password'), 'StrongPass123!');
     await user.click(screen.getByTestId('login-submit'));
     await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).not.toBe(
-        'Could not reach Google right now. Please try again shortly.',
+      expect(screen.getByRole('alert').textContent).toBe('');
+    });
+  });
+
+  it('sets aria-invalid and aria-describedby on form login error', async () => {
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/v1/auth/login')) {
+        return new Response(JSON.stringify({ message: 'Credenciais inválidas' }), {
+          status: 401,
+        });
+      }
+      return new Response(null, { status: 401 });
+    }) as unknown as typeof fetch;
+    const user = userEvent.setup();
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={createTestQueryClient()}>
+          <MemoryRouter initialEntries={['/login']}>
+            <AuthProvider>
+              <LoginPage />
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    await user.type(screen.getByTestId('login-email'), 'u1@test.com');
+    await user.type(screen.getByTestId('login-password'), 'wrongpass');
+    await user.click(screen.getByTestId('login-submit'));
+    await waitFor(() => {
+      expect(screen.getByTestId('login-email')).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByTestId('login-email')).toHaveAttribute('aria-describedby', 'auth-error');
+      expect(screen.getByTestId('login-password')).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByTestId('login-password')).toHaveAttribute(
+        'aria-describedby',
+        'auth-error',
       );
     });
   });

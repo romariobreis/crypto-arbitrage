@@ -178,9 +178,14 @@ describe('GoogleOAuthService (unit)', () => {
     );
   });
 
-  it('throws ServiceUnavailableException on invalid JSON response body', async () => {
-    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
-    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('not-json{', { status: 200 }));
+  it('throws ServiceUnavailableException on invalid JSON response without logging raw body snippet', async () => {
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response('{"access_token":"ya29.truncated-secret', {
+        status: 200,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      }),
+    );
     vi.stubGlobal('fetch', fetchMock);
 
     const service = new GoogleOAuthService({
@@ -192,38 +197,84 @@ describe('GoogleOAuthService (unit)', () => {
       ServiceUnavailableException,
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const logged = warnSpy.mock.calls.map((args) => String(args[0])).join('\n');
+    expect(logged).toContain('SyntaxError');
+    expect(logged).toContain('HTTP 200');
+    expect(logged).toContain('content-type=application/json');
+    expect(logged).not.toContain('ya29.truncated-secret');
   });
 
-  it('retries POST /token once on pre-connect network error and succeeds', async () => {
+  it.each(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH'])(
+    'retries POST /token once on pre-connect cause code %s and succeeds',
+    async (code) => {
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+      const fetchMock = vi
+        .fn()
+        .mockRejectedValueOnce(createPreConnectError(code))
+        .mockResolvedValueOnce(createTokenResponse())
+        .mockResolvedValueOnce(createProfileResponse({ sub: `google-${code}` }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      const service = new GoogleOAuthService({
+        clientId: 'client-id',
+        clientSecret: 'client-secret',
+        retryDelayMs: 0,
+      });
+
+      const profile = await service.exchangeCodeForProfile('auth-code');
+      expect(profile.googleId).toBe(`google-${code}`);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('retries POST /token on direct error code, all-pre-connect AggregateError, and nested cause <= 5', async () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
-    const fetchMock = vi
+    const service = new GoogleOAuthService({
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+      retryDelayMs: 0,
+    });
+
+    const directErr = Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
+    const fetchDirect = vi
       .fn()
-      .mockRejectedValueOnce(createPreConnectError('ENETUNREACH'))
+      .mockRejectedValueOnce(directErr)
       .mockResolvedValueOnce(createTokenResponse())
-      .mockResolvedValueOnce(createProfileResponse({ sub: 'google-retry' }));
-    vi.stubGlobal('fetch', fetchMock);
+      .mockResolvedValueOnce(createProfileResponse());
+    vi.stubGlobal('fetch', fetchDirect);
+    await service.exchangeCodeForProfile('code-direct');
+    expect(fetchDirect).toHaveBeenCalledTimes(3);
 
-    const service = new GoogleOAuthService({
-      clientId: 'client-id',
-      clientSecret: 'client-secret',
-      retryDelayMs: 0,
-    });
+    const aggAllPreConnect = new AggregateError(
+      [createPreConnectError('ENETUNREACH'), createPreConnectError('ECONNREFUSED')],
+      'all failed',
+    );
+    const fetchAgg = vi
+      .fn()
+      .mockRejectedValueOnce(aggAllPreConnect)
+      .mockResolvedValueOnce(createTokenResponse())
+      .mockResolvedValueOnce(createProfileResponse());
+    vi.stubGlobal('fetch', fetchAgg);
+    await service.exchangeCodeForProfile('code-agg');
+    expect(fetchAgg).toHaveBeenCalledTimes(3);
 
-    const profile = await service.exchangeCodeForProfile('auth-code');
-    expect(profile).toEqual({
-      googleId: 'google-retry',
-      email: 'user@gmail.com',
-      emailVerified: true,
-      name: 'Google User',
-      avatarUrl: 'https://example.com/pic.png',
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    let nested: unknown = { code: 'ENOTFOUND' };
+    for (let i = 0; i < 4; i++) {
+      nested = { cause: nested };
+    }
+    const fetchNested = vi
+      .fn()
+      .mockRejectedValueOnce(nested)
+      .mockResolvedValueOnce(createTokenResponse())
+      .mockResolvedValueOnce(createProfileResponse());
+    vi.stubGlobal('fetch', fetchNested);
+    await service.exchangeCodeForProfile('code-nested');
+    expect(fetchNested).toHaveBeenCalledTimes(3);
   });
 
-  it('does not retry POST /token on TimeoutError or generic thrown error', async () => {
+  it('stops retrying POST /token after 2 attempts on persistent pre-connect failure', async () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
-    const timeoutErr = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
-    const fetchMock = vi.fn().mockRejectedValueOnce(timeoutErr);
+    const fetchMock = vi.fn().mockRejectedValue(createPreConnectError('ENETUNREACH'));
     vi.stubGlobal('fetch', fetchMock);
 
     const service = new GoogleOAuthService({
@@ -232,7 +283,50 @@ describe('GoogleOAuthService (unit)', () => {
       retryDelayMs: 0,
     });
 
-    await expect(service.exchangeCodeForProfile('timeout-code')).rejects.toThrow(
+    await expect(service.exchangeCodeForProfile('persistent-fail')).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['ECONNRESET', Object.assign(new TypeError('reset'), { cause: { code: 'ECONNRESET' } })],
+    ['ETIMEDOUT', Object.assign(new TypeError('timed out'), { cause: { code: 'ETIMEDOUT' } })],
+    ['TimeoutError', new DOMException('timeout', 'TimeoutError')],
+    ['AbortError', new DOMException('aborted', 'AbortError')],
+    ['generic TypeError', new TypeError('fetch failed')],
+    [
+      'mixed AggregateError',
+      new AggregateError(
+        [
+          createPreConnectError('ENETUNREACH'),
+          Object.assign(new Error('reset'), { code: 'ECONNRESET' }),
+        ],
+        'mixed',
+      ),
+    ],
+    ['empty AggregateError', new AggregateError([], 'empty')],
+    [
+      'nested cause depth > 5',
+      {
+        cause: {
+          cause: { cause: { cause: { cause: { cause: { code: 'ENOTFOUND' } } } } },
+        },
+      },
+    ],
+    ['null error', null],
+  ])('does not retry POST /token on non-pre-connect error: %s', async (_label, err) => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const fetchMock = vi.fn().mockRejectedValueOnce(err);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GoogleOAuthService({
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+      retryDelayMs: 0,
+    });
+
+    await expect(service.exchangeCodeForProfile('no-retry-code')).rejects.toThrow(
       ServiceUnavailableException,
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
