@@ -1,6 +1,6 @@
 FROM node:22-alpine AS builder
 ENV COREPACK_HOME=/usr/local/share/corepack
-ENV NODE_OPTIONS="--dns-result-order=ipv4first"
+ENV NODE_OPTIONS="--dns-result-order=ipv4first --no-network-family-autoselection"
 RUN corepack enable \
   && corepack prepare pnpm@9.15.4 --activate \
   && chmod -R a+rX "$COREPACK_HOME"
