@@ -21,10 +21,16 @@ const FIXED_CLOCK: Clock = {
   nowIso: () => '2023-11-14T22:13:20.000Z',
 };
 
-function makeResponse(ok: boolean, status: number, body: unknown): Response {
+function makeResponse(
+  ok: boolean,
+  status: number,
+  body: unknown,
+  headers?: Record<string, string>,
+): Response {
   return {
     ok,
     status,
+    headers: new Headers(headers),
     json: async () => body,
   } as unknown as Response;
 }
@@ -284,5 +290,158 @@ describe('AwesomeApiFxAdapter & SyncFxRateUseCase', () => {
     await expect(adapter.fetchUsdtBrl()).rejects.toThrow(/AwesomeAPI HTTP 503/);
     await expect(adapter.fetchUsdtBrl()).rejects.toThrow(/AwesomeAPI HTTP 503/);
     expect((await adapter.fetchUsdtBrl()).rate).toBe(9.0);
+  });
+
+  it('cools down AwesomeAPI for 5 minutes after HTTP 429 without Retry-After', async () => {
+    let nowMs = 1_700_000_000_000;
+    const clock = { nowMs: () => nowMs, nowIso: () => new Date(nowMs).toISOString() };
+    let awesomeCalls = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+        return makeResponse(false, 503, {});
+      }
+      awesomeCalls += 1;
+      if (awesomeCalls === 1) {
+        return makeResponse(false, 429, {});
+      }
+      return makeResponse(true, 200, { USDBRL: { bid: '5.80' } });
+    });
+
+    const adapter = new AwesomeApiFxAdapter(
+      clock,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow('AwesomeAPI HTTP 429');
+    expect(awesomeCalls).toBe(1);
+
+    nowMs += 4 * 60_000;
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow(
+      'AwesomeAPI rate-limited cooldown active (60s remaining)',
+    );
+    expect(awesomeCalls).toBe(1);
+
+    nowMs += 60_000;
+    const quote = await adapter.fetchUsdtBrl();
+    expect(awesomeCalls).toBe(2);
+    expect(quote.source).toBe('awesomeapi');
+    expect(quote.rate).toBe(5.8);
+  });
+
+  it.each([
+    ['120', 120_000],
+    ['10', 60_000],
+    ['3600', 15 * 60_000],
+  ])('clamps numeric Retry-After=%s to %dms cooldown', async (retryAfter, expectedCooldownMs) => {
+    let nowMs = 1_700_000_000_000;
+    const clock = { nowMs: () => nowMs, nowIso: () => new Date(nowMs).toISOString() };
+    let awesomeCalls = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+        return makeResponse(false, 503, {});
+      }
+      awesomeCalls += 1;
+      if (awesomeCalls === 1) {
+        return makeResponse(false, 429, {}, { 'Retry-After': retryAfter });
+      }
+      return makeResponse(true, 200, { USDBRL: { bid: '5.80' } });
+    });
+
+    const adapter = new AwesomeApiFxAdapter(
+      clock,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow('AwesomeAPI HTTP 429');
+    expect(awesomeCalls).toBe(1);
+
+    nowMs += expectedCooldownMs - 1_000;
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow(
+      'AwesomeAPI rate-limited cooldown active (1s remaining)',
+    );
+    expect(awesomeCalls).toBe(1);
+
+    nowMs += 1_000;
+    const quote = await adapter.fetchUsdtBrl();
+    expect(awesomeCalls).toBe(2);
+    expect(quote.rate).toBe(5.8);
+  });
+
+  it.each([
+    [120_000, 120_000],
+    [-30_000, 60_000],
+    [60 * 60_000, 15 * 60_000],
+  ])(
+    'parses and clamps HTTP-date Retry-After offset %dms to %dms cooldown',
+    async (offsetMs, expectedCooldownMs) => {
+      let nowMs = 1_700_000_000_000;
+      const clock = { nowMs: () => nowMs, nowIso: () => new Date(nowMs).toISOString() };
+      const retryDate = new Date(nowMs + offsetMs).toUTCString();
+      let awesomeCalls = 0;
+      const fetchMock = vi.fn(async (url: string | URL | Request) => {
+        if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+          return makeResponse(false, 503, {});
+        }
+        awesomeCalls += 1;
+        if (awesomeCalls === 1) {
+          return makeResponse(false, 429, {}, { 'Retry-After': retryDate });
+        }
+        return makeResponse(true, 200, { USDBRL: { bid: '5.80' } });
+      });
+
+      const adapter = new AwesomeApiFxAdapter(
+        clock,
+        NOOP_LOGGER,
+        fetchMock as unknown as HttpFetchFn,
+      );
+
+      await expect(adapter.fetchUsdtBrl()).rejects.toThrow('AwesomeAPI HTTP 429');
+      expect(awesomeCalls).toBe(1);
+
+      nowMs += expectedCooldownMs - 1_000;
+      await expect(adapter.fetchUsdtBrl()).rejects.toThrow(
+        'AwesomeAPI rate-limited cooldown active (1s remaining)',
+      );
+      expect(awesomeCalls).toBe(1);
+
+      nowMs += 1_000;
+      const quote = await adapter.fetchUsdtBrl();
+      expect(awesomeCalls).toBe(2);
+      expect(quote.rate).toBe(5.8);
+    },
+  );
+
+  it('clears AwesomeAPI cooldown after a successful response', async () => {
+    let nowMs = 1_700_000_000_000;
+    const clock = { nowMs: () => nowMs, nowIso: () => new Date(nowMs).toISOString() };
+    let awesomeCalls = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+        return makeResponse(false, 503, {});
+      }
+      awesomeCalls += 1;
+      if (awesomeCalls === 1) {
+        return makeResponse(false, 429, {}, { 'Retry-After': '120' });
+      }
+      return makeResponse(true, 200, { USDBRL: { bid: '5.80' } });
+    });
+
+    const adapter = new AwesomeApiFxAdapter(
+      clock,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow('AwesomeAPI HTTP 429');
+    nowMs += 120_000;
+    expect((await adapter.fetchUsdtBrl()).source).toBe('awesomeapi');
+    expect(awesomeCalls).toBe(2);
+
+    // Step clock back inside original 120s window to prove response.ok reset cooldown to 0
+    nowMs -= 60_000;
+    expect((await adapter.fetchUsdtBrl()).source).toBe('awesomeapi');
+    expect(awesomeCalls).toBe(3);
   });
 });

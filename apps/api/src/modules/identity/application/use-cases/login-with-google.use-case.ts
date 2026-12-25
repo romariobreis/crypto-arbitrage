@@ -36,11 +36,16 @@ export class LoginWithGoogleUseCase {
         if (existingByEmail.googleId && existingByEmail.googleId !== input.googleId) {
           throw new OAuthAccountConflictError();
         }
-        user = await this.userRepo.linkGoogleAccount(
-          existingByEmail.id,
-          input.googleId,
-          input.avatarUrl ?? null,
-        );
+        if (existingByEmail.googleId === input.googleId) {
+          user = existingByEmail;
+        } else {
+          // linkGoogleAccount atomically clears passwordHash and revokes pre-link refresh token families.
+          user = await this.userRepo.linkGoogleAccount(
+            existingByEmail.id,
+            input.googleId,
+            input.avatarUrl ?? null,
+          );
+        }
       } else {
         user = await this.userRepo.createWithDefaultPreferences({
           email,

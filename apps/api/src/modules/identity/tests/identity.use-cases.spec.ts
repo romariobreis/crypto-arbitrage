@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginWithGoogleUseCase } from '../application/use-cases/login-with-google.use-case.js';
 import { LoginWithPasswordUseCase } from '../application/use-cases/login-with-password.use-case.js';
 import { LogoutUseCase } from '../application/use-cases/logout.use-case.js';
@@ -34,8 +34,8 @@ describe('Identity Use Cases (unit)', () => {
   let updatePreferences: UpdatePreferencesUseCase;
 
   beforeEach(() => {
-    userRepo = new InMemoryUserRepository();
     refreshRepo = new InMemoryRefreshTokenRepository();
+    userRepo = new InMemoryUserRepository(refreshRepo);
     hasher = new FakePasswordHasher();
     tokenService = new FakeTokenService();
 
@@ -186,6 +186,94 @@ describe('Identity Use Cases (unit)', () => {
           password: 'password123',
         }),
       ).rejects.toBeInstanceOf(InvalidCredentialsError);
+    });
+
+    it('revokes all pre-existing refresh token families for the user on Google link without affecting other users', async () => {
+      const registered = await registerUser.execute({
+        email: 'revoke-on-link@example.com',
+        name: 'Revoke Link',
+        password: 'password123',
+      });
+      const secondPasswordLogin = await loginWithPassword.execute({
+        email: 'revoke-on-link@example.com',
+        password: 'password123',
+      });
+      const otherUser = await registerUser.execute({
+        email: 'other-user@example.com',
+        name: 'Other User',
+        password: 'password123',
+      });
+
+      const googleSession = await loginWithGoogle.execute({
+        googleId: 'google-sub-revoke',
+        email: 'revoke-on-link@example.com',
+        emailVerified: true,
+        name: 'Revoke Link',
+      });
+
+      const preLinkToken1 = await refreshRepo.findByTokenHash(
+        tokenService.hashOpaqueToken(registered.refreshToken),
+      );
+      const preLinkToken2 = await refreshRepo.findByTokenHash(
+        tokenService.hashOpaqueToken(secondPasswordLogin.refreshToken),
+      );
+      const otherToken = await refreshRepo.findByTokenHash(
+        tokenService.hashOpaqueToken(otherUser.refreshToken),
+      );
+      const newGoogleToken = await refreshRepo.findByTokenHash(
+        tokenService.hashOpaqueToken(googleSession.refreshToken),
+      );
+
+      expect(preLinkToken1?.familyId).not.toBe(preLinkToken2?.familyId);
+      expect(preLinkToken1?.revokedAt).not.toBeNull();
+      expect(preLinkToken2?.revokedAt).not.toBeNull();
+      expect(otherToken?.revokedAt).toBeNull();
+      expect(newGoogleToken?.revokedAt).toBeNull();
+
+      await expect(
+        refreshSession.execute({ refreshToken: registered.refreshToken }),
+      ).rejects.toBeInstanceOf(RefreshTokenReuseDetectedError);
+      await expect(
+        refreshSession.execute({ refreshToken: secondPasswordLogin.refreshToken }),
+      ).rejects.toBeInstanceOf(RefreshTokenReuseDetectedError);
+
+      await expect(
+        refreshSession.execute({ refreshToken: otherUser.refreshToken }),
+      ).resolves.toMatchObject({ user: { id: otherUser.user.id } });
+      await expect(
+        refreshSession.execute({ refreshToken: googleSession.refreshToken }),
+      ).resolves.toMatchObject({ user: { id: registered.user.id } });
+    });
+
+    it('reuses existing user without calling linkGoogleAccount when findByGoogleId misses due to race', async () => {
+      const existing = await loginWithGoogle.execute({
+        googleId: 'google-sub-race',
+        email: 'race@example.com',
+        emailVerified: true,
+        name: 'Race User',
+      });
+
+      const findByGoogleIdSpy = vi.spyOn(userRepo, 'findByGoogleId').mockResolvedValueOnce(null);
+      const linkSpy = vi.spyOn(userRepo, 'linkGoogleAccount');
+
+      const second = await loginWithGoogle.execute({
+        googleId: 'google-sub-race',
+        email: 'race@example.com',
+        emailVerified: true,
+        name: 'Race User',
+      });
+
+      expect(findByGoogleIdSpy).toHaveBeenCalledWith('google-sub-race');
+      expect(linkSpy).not.toHaveBeenCalled();
+      expect(second.user.id).toBe(existing.user.id);
+
+      const storedExistingToken = await refreshRepo.findByTokenHash(
+        tokenService.hashOpaqueToken(existing.refreshToken),
+      );
+      expect(storedExistingToken?.revokedAt).toBeNull();
+      await expect(
+        refreshSession.execute({ refreshToken: existing.refreshToken }),
+      ).resolves.toMatchObject({ user: { id: existing.user.id } });
     });
 
     it('throws OAuthAccountConflictError when email is already linked to a different Google account', async () => {

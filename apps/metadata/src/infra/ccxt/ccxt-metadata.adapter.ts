@@ -134,6 +134,8 @@ export function buildCcxtClientConfig(
     options: {
       defaultType: 'spot',
       fetchMarkets: { types: ['spot'] },
+      adjustForTimeDifference: true,
+      recvWindow: 10000,
     },
   };
   if (credentials.apiKey && credentials.secret) {
@@ -272,6 +274,7 @@ function extractMedianTakerFee(
 
 export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
   private readonly clientCache = new Map<ExchangeId, CcxtExchangeClient>();
+  private readonly unsupportedPluralFees = new Set<ExchangeId>();
 
   constructor(
     private readonly normalizer: NetworkNormalizerService,
@@ -311,6 +314,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
       try {
         await client.loadMarkets();
       } catch (error: unknown) {
+        this.clientCache.delete(exchange);
         this.logger.warn('loadMarkets failed; continuing with fetchCurrencies', {
           exchange,
           reason: sanitizeErrorMessage(error, secretValues),
@@ -324,15 +328,16 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
 
     const supportsPlural =
       hasCredentials &&
+      !this.unsupportedPluralFees.has(exchange) &&
       (client.has
         ? Boolean(client.has.fetchTradingFees)
         : typeof client.fetchTradingFees === 'function') &&
       typeof client.fetchTradingFees === 'function';
-    const supportsSingular =
+    const hasSingularFeeSupport =
       hasCredentials &&
-      !supportsPlural &&
       Boolean(client.has?.fetchTradingFee) &&
       typeof client.fetchTradingFee === 'function';
+    const supportsSingular = !supportsPlural && hasSingularFeeSupport;
 
     const feesPromise: Promise<
       Record<string, CcxtTradingFeeEntry> | CcxtTradingFeeEntry | undefined
@@ -408,10 +413,44 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
           });
         }
       } else {
-        this.logger.warn('fetchTradingFees failed; using default taker rate', {
-          exchange,
-          reason: sanitizeErrorMessage(feesResult.reason, secretValues),
-        });
+        const isNotSupported =
+          feesResult.reason instanceof Error && feesResult.reason.name === 'NotSupported';
+        if (isNotSupported) {
+          this.unsupportedPluralFees.add(exchange);
+        }
+        if (hasSingularFeeSupport && !signal?.aborted) {
+          this.logger.warn(
+            isNotSupported
+              ? 'fetchTradingFees not supported; falling back to fetchTradingFee'
+              : 'fetchTradingFees failed; falling back to fetchTradingFee',
+            {
+              exchange,
+              reason: sanitizeErrorMessage(feesResult.reason, secretValues),
+            },
+          );
+          try {
+            const fee = await this.fetchSingleTradingFee(client);
+            if (isValidFee(fee?.taker)) {
+              takerFeeRate = fee.taker;
+              takerFeeEstimated = false;
+            } else {
+              this.logger.warn(
+                'fetchTradingFee fallback returned no valid taker fee; falling back',
+                { exchange },
+              );
+            }
+          } catch (fallbackError: unknown) {
+            this.logger.warn('fetchTradingFee fallback failed; using default taker rate', {
+              exchange,
+              reason: sanitizeErrorMessage(fallbackError, secretValues),
+            });
+          }
+        } else {
+          this.logger.warn('fetchTradingFees failed; using default taker rate', {
+            exchange,
+            reason: sanitizeErrorMessage(feesResult.reason, secretValues),
+          });
+        }
       }
     } else if (supportsSingular) {
       if (feesResult.status === 'fulfilled') {

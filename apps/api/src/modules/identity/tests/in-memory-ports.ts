@@ -22,6 +22,8 @@ export class InMemoryUserRepository implements UserRepositoryPort {
   readonly users = new Map<string, UserEntity>();
   readonly preferences = new Map<string, UserPreferenceEntity>();
 
+  constructor(private readonly refreshTokenRepo?: InMemoryRefreshTokenRepository) {}
+
   async findById(id: string): Promise<UserEntity | null> {
     return this.users.get(id) ?? null;
   }
@@ -79,14 +81,16 @@ export class InMemoryUserRepository implements UserRepositoryPort {
     if (!user) {
       throw new Error(`User not found: ${userId}`);
     }
+    const now = new Date();
     const updated: UserEntity = {
       ...user,
       googleId,
       passwordHash: null,
       avatarUrl: avatarUrl ?? user.avatarUrl,
-      updatedAt: new Date(),
+      updatedAt: now,
     };
     this.users.set(userId, updated);
+    this.refreshTokenRepo?.revokeAllForUser(userId, now);
     return updated;
   }
 
@@ -149,6 +153,14 @@ export class InMemoryRefreshTokenRepository implements RefreshTokenRepositoryPor
   async revokeFamily(familyId: string, revokedAt: Date): Promise<void> {
     for (const [id, token] of this.tokens.entries()) {
       if (token.familyId === familyId && token.revokedAt === null) {
+        this.tokens.set(id, { ...token, revokedAt });
+      }
+    }
+  }
+
+  revokeAllForUser(userId: string, revokedAt: Date): void {
+    for (const [id, token] of this.tokens.entries()) {
+      if (token.userId === userId && token.revokedAt === null) {
         this.tokens.set(id, { ...token, revokedAt });
       }
     }

@@ -117,16 +117,23 @@ export class PrismaUserRepository implements UserRepositoryPort {
     googleId: string,
     avatarUrl?: string | null,
   ): Promise<UserEntity> {
-    const row = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        googleId,
-        // Clear any pre-registered password so an unverified account cannot be hijacked via password login.
-        passwordHash: null,
-        ...(avatarUrl ? { avatarUrl } : {}),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: userId },
+        data: {
+          googleId,
+          // Clear any pre-registered password so an unverified account cannot be hijacked via password login.
+          passwordHash: null,
+          ...(avatarUrl ? { avatarUrl } : {}),
+        },
+      });
+      // Atomically revoke all pre-link refresh token sessions so password-era sessions cannot persist after linking.
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return toDomainUser(updated);
     });
-    return toDomainUser(row);
   }
 
   async findPreferencesByUserId(userId: string): Promise<UserPreferenceEntity | null> {
