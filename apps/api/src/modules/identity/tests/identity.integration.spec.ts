@@ -614,7 +614,8 @@ describe('Identity HTTP + Prisma Integration', () => {
 
   it('atomically revokes all existing refresh token families when linking a Google account', async () => {
     const email = `link-revoke-${runId}@example.com`;
-    testEmails.push(email);
+    const otherEmail = `link-other-${runId}@example.com`;
+    testEmails.push(email, otherEmail);
 
     const regRes = await app.inject({
       method: 'POST',
@@ -623,6 +624,27 @@ describe('Identity HTTP + Prisma Integration', () => {
     });
     expect(regRes.statusCode).toBe(201);
     const userId = regRes.json<{ user: { id: string } }>().user.id;
+
+    const otherRegRes = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/register',
+      payload: { email: otherEmail, name: 'Other User', password: 'password1234' },
+    });
+    expect(otherRegRes.statusCode).toBe(201);
+    const otherUserId = otherRegRes.json<{ user: { id: string } }>().user.id;
+    const otherCookie = extractCookie(otherRegRes.headers['set-cookie'], 'refreshToken');
+    expect(otherCookie?.value).toBeTruthy();
+
+    const preRevokedAt = new Date('2025-01-01T00:00:00.000Z');
+    const preRevokedToken = await prisma.refreshToken.create({
+      data: {
+        userId,
+        tokenHash: `pre-revoked-${runId}`,
+        familyId: randomUUID(),
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        revokedAt: preRevokedAt,
+      },
+    });
 
     const loginA = await app.inject({
       method: 'POST',
@@ -647,8 +669,9 @@ describe('Identity HTTP + Prisma Integration', () => {
 
     const preLinkTokens = await prisma.refreshToken.findMany({ where: { userId } });
     const preLinkIds = new Set(preLinkTokens.map((t) => t.id));
-    expect(preLinkTokens).toHaveLength(3);
-    expect(new Set(preLinkTokens.map((t) => t.familyId)).size).toBe(3);
+    expect(preLinkTokens).toHaveLength(4);
+    expect(new Set(preLinkTokens.map((t) => t.familyId)).size).toBe(4);
+    expect(preLinkTokens.filter((t) => t.revokedAt === null)).toHaveLength(3);
 
     const startRes = await app.inject({
       method: 'GET',
@@ -687,10 +710,16 @@ describe('Identity HTTP + Prisma Integration', () => {
     const allTokens = await prisma.refreshToken.findMany({ where: { userId } });
     const revokedPreLink = allTokens.filter((t) => preLinkIds.has(t.id));
     const postLinkTokens = allTokens.filter((t) => !preLinkIds.has(t.id));
-    expect(revokedPreLink).toHaveLength(3);
+    expect(revokedPreLink).toHaveLength(4);
     expect(revokedPreLink.every((t) => t.revokedAt !== null)).toBe(true);
+    const persistedPreRevoked = revokedPreLink.find((t) => t.id === preRevokedToken.id);
+    expect(persistedPreRevoked?.revokedAt).toEqual(preRevokedAt);
     expect(postLinkTokens).toHaveLength(1);
     expect(postLinkTokens[0]?.revokedAt).toBeNull();
+
+    const otherUserTokens = await prisma.refreshToken.findMany({ where: { userId: otherUserId } });
+    expect(otherUserTokens).toHaveLength(1);
+    expect(otherUserTokens[0]?.revokedAt).toBeNull();
 
     const refreshReg = await app.inject({
       method: 'POST',
@@ -724,6 +753,13 @@ describe('Identity HTTP + Prisma Integration', () => {
       cookies: { refreshToken: cookieGoogle!.value },
     });
     expect(refreshGoogle.statusCode).toBe(200);
+
+    const refreshOther = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      cookies: { refreshToken: otherCookie!.value },
+    });
+    expect(refreshOther.statusCode).toBe(200);
   });
 
   it('reads and partially updates user preferences in PostgreSQL', async () => {

@@ -352,7 +352,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
       supportsPlural && client.fetchTradingFees
         ? client.fetchTradingFees()
         : supportsSingular
-          ? this.fetchSingleTradingFee(client, signal)
+          ? this.fetchSingleTradingFeeWithTimeout(client, signal)
           : Promise.resolve(undefined);
 
     const [currenciesResult, feesResult] = await Promise.allSettled([
@@ -436,22 +436,8 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
               reason: sanitizeErrorMessage(feesResult.reason, secretValues),
             },
           );
-          let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
           try {
-            const fee = await Promise.race([
-              this.fetchSingleTradingFee(client, signal),
-              new Promise<never>((_, reject) => {
-                fallbackTimer = setTimeout(
-                  () =>
-                    reject(
-                      new Error(
-                        `fetchTradingFee fallback timed out after ${TRADING_FEE_FALLBACK_TIMEOUT_MS}ms`,
-                      ),
-                    ),
-                  TRADING_FEE_FALLBACK_TIMEOUT_MS,
-                );
-              }),
-            ]);
+            const fee = await this.fetchSingleTradingFeeWithTimeout(client, signal);
             if (isValidFee(fee?.taker)) {
               takerFeeRate = fee.taker;
               takerFeeEstimated = false;
@@ -466,10 +452,6 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
               exchange,
               reason: sanitizeErrorMessage(fallbackError, secretValues),
             });
-          } finally {
-            if (fallbackTimer !== undefined) {
-              clearTimeout(fallbackTimer);
-            }
           }
         } else {
           this.logger.warn('fetchTradingFees failed; using default taker rate', {
@@ -527,6 +509,45 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     }
 
     return snapshots;
+  }
+
+  private async fetchSingleTradingFeeWithTimeout(
+    client: CcxtExchangeClient,
+    signal?: AbortSignal,
+  ): Promise<CcxtTradingFeeEntry | undefined> {
+    if (signal?.aborted) {
+      return undefined;
+    }
+
+    const localController = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onOuterAbort: (() => void) | undefined;
+
+    const cancellationPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        localController.abort();
+        reject(new Error(`fetchTradingFee timed out after ${TRADING_FEE_FALLBACK_TIMEOUT_MS}ms`));
+      }, TRADING_FEE_FALLBACK_TIMEOUT_MS);
+      onOuterAbort = () => {
+        localController.abort();
+        reject(new Error('fetchTradingFee aborted'));
+      };
+      signal?.addEventListener('abort', onOuterAbort, { once: true });
+    });
+
+    try {
+      return await Promise.race([
+        this.fetchSingleTradingFee(client, localController.signal),
+        cancellationPromise,
+      ]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+      if (onOuterAbort) {
+        signal?.removeEventListener('abort', onOuterAbort);
+      }
+    }
   }
 
   private async fetchSingleTradingFee(

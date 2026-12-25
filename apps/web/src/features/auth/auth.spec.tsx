@@ -420,6 +420,7 @@ describe('Auth API client & pages', () => {
         expect(getAccessToken()).toBe('jwt-ok');
         expect(expiredListener).not.toHaveBeenCalled();
         expect(screen.getByRole('alert').textContent).toBe('');
+        expect(screen.getByTestId('login-submit')).not.toBeDisabled();
       });
     } finally {
       unsub();
