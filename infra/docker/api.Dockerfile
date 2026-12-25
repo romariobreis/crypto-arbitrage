@@ -7,7 +7,7 @@ RUN apk add --no-cache openssl libc6-compat curl \
 WORKDIR /app
 
 FROM base AS builder
-ENV NODE_OPTIONS="--dns-result-order=ipv4first"
+ENV NODE_OPTIONS="--dns-result-order=ipv4first --no-network-family-autoselection"
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY packages/domain/package.json ./packages/domain/
 COPY packages/config/package.json ./packages/config/
