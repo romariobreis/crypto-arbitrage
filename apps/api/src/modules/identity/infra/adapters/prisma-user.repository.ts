@@ -7,7 +7,11 @@ import type {
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../common/database/prisma.service.js';
 import type { UserEntity } from '../../domain/entities/user.entity.js';
-import { EmailAlreadyExistsError } from '../../domain/errors/identity.errors.js';
+import {
+  EmailAlreadyExistsError,
+  OAuthAccountConflictError,
+  UserNotFoundError,
+} from '../../domain/errors/identity.errors.js';
 import type {
   LocalePreference,
   ThemePreference,
@@ -117,16 +121,47 @@ export class PrismaUserRepository implements UserRepositoryPort {
     googleId: string,
     avatarUrl?: string | null,
   ): Promise<UserEntity> {
-    const row = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        googleId,
-        // Clear any pre-registered password so an unverified account cannot be hijacked via password login.
-        passwordHash: null,
-        ...(avatarUrl ? { avatarUrl } : {}),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      // Lock the user row first so concurrent refresh rotations (FOR SHARE) cannot slip past revocation.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+
+      let updated: { count: number };
+      try {
+        updated = await tx.user.updateMany({
+          where: { id: userId, googleId: null },
+          data: {
+            googleId,
+            // Clear any pre-registered password so an unverified account cannot be hijacked via password login.
+            passwordHash: null,
+            ...(avatarUrl ? { avatarUrl } : {}),
+          },
+        });
+      } catch (error) {
+        if (isPrismaUniqueConstraintError(error)) {
+          throw new OAuthAccountConflictError();
+        }
+        throw error;
+      }
+
+      if (updated.count === 0) {
+        const current = await tx.user.findUnique({ where: { id: userId } });
+        if (!current) {
+          throw new UserNotFoundError(userId);
+        }
+        if (current.googleId === googleId) {
+          return toDomainUser(current);
+        }
+        throw new OAuthAccountConflictError();
+      }
+
+      // Atomically revoke all pre-link refresh token sessions so password-era sessions cannot persist after linking.
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      const linked = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+      return toDomainUser(linked);
     });
-    return toDomainUser(row);
   }
 
   async findPreferencesByUserId(userId: string): Promise<UserPreferenceEntity | null> {

@@ -32,11 +32,45 @@ export type HttpFetchFn = typeof undiciFetch;
 
 const FX_LAST_GOOD_MAX_AGE_MS = 30 * 60_000;
 const FX_MAX_CONSECUTIVE_DEVIATION_REJECTIONS = 3;
+const DEFAULT_AWESOME_API_429_COOLDOWN_MS = 5 * 60_000;
+const MIN_AWESOME_API_429_COOLDOWN_MS = 60_000;
+const MAX_AWESOME_API_429_COOLDOWN_MS = 15 * 60_000;
+const HTTP_DATE_REGEX =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+
+function parseRetryAfterCooldownMs(headerValue: string | null | undefined, nowMs: number): number {
+  const trimmed = headerValue?.trim();
+  if (!trimmed) {
+    return DEFAULT_AWESOME_API_429_COOLDOWN_MS;
+  }
+  let delayMs: number | null = null;
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    delayMs = Number(trimmed) * 1000;
+    if (delayMs === Number.POSITIVE_INFINITY) {
+      return MAX_AWESOME_API_429_COOLDOWN_MS;
+    }
+  } else if (trimmed.length <= 64 && HTTP_DATE_REGEX.test(trimmed)) {
+    const dateMs = Date.parse(trimmed);
+    if (Number.isFinite(dateMs)) {
+      delayMs = dateMs - nowMs;
+    }
+  } else {
+    return DEFAULT_AWESOME_API_429_COOLDOWN_MS;
+  }
+  if (delayMs === null || !Number.isFinite(delayMs)) {
+    return DEFAULT_AWESOME_API_429_COOLDOWN_MS;
+  }
+  return Math.min(
+    MAX_AWESOME_API_429_COOLDOWN_MS,
+    Math.max(MIN_AWESOME_API_429_COOLDOWN_MS, Math.round(delayMs)),
+  );
+}
 
 export class AwesomeApiFxAdapter implements FxRateSourcePort {
   private lastGoodRate: number | null = null;
   private lastGoodRateAtMs = 0;
   private consecutiveDeviationRejections = 0;
+  private awesomeApiCooldownUntilMs = 0;
 
   constructor(
     private readonly clock: Clock,
@@ -121,14 +155,31 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
   }
 
   private async fetchFromAwesomeApi(signal?: AbortSignal): Promise<number> {
+    const nowMs = this.clock.nowMs();
+    if (nowMs < this.awesomeApiCooldownUntilMs) {
+      const remainingSec = Math.ceil((this.awesomeApiCooldownUntilMs - nowMs) / 1000);
+      throw new Error(`AwesomeAPI rate-limited cooldown active (${remainingSec}s remaining)`);
+    }
     const requestSignal = this.createRequestSignal(signal);
     const response = await this.fetchFn(AWESOME_API_USD_BRL_URL, {
       signal: requestSignal,
       redirect: 'error',
     });
+    if (response.status === 429) {
+      const responseNowMs = this.clock.nowMs();
+      const cooldownMs = parseRetryAfterCooldownMs(
+        response.headers?.get?.('retry-after'),
+        responseNowMs,
+      );
+      this.awesomeApiCooldownUntilMs = responseNowMs + cooldownMs;
+      void response.body?.cancel?.().catch(() => {});
+      throw new Error('AwesomeAPI HTTP 429');
+    }
     if (!response.ok) {
+      void response.body?.cancel?.().catch(() => {});
       throw new Error(`AwesomeAPI HTTP ${response.status}`);
     }
+    this.awesomeApiCooldownUntilMs = 0;
     const json: unknown = await response.json();
     const parsed = AwesomeApiResponseSchema.parse(json);
     return this.parseAndValidateRate(parsed.USDBRL.bid, 'AwesomeAPI');
@@ -141,6 +192,7 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
       redirect: 'error',
     });
     if (!response.ok) {
+      void response.body?.cancel?.().catch(() => {});
       throw new Error(`Binance ticker HTTP ${response.status}`);
     }
     const json: unknown = await response.json();

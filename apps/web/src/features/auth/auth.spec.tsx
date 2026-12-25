@@ -357,7 +357,7 @@ describe('Auth API client & pages', () => {
   });
 
   it('re-translates oauth_error banner on locale change and clears it on successful submit', async () => {
-    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
       const urlStr = String(url);
       if (urlStr.includes('/v1/auth/login')) {
         return new Response(
@@ -368,8 +368,15 @@ describe('Auth API client & pages', () => {
           { status: 200 },
         );
       }
+      if (urlStr.includes('/v1/users/me/preferences')) {
+        return new Response(
+          JSON.stringify({ theme: 'dark', locale: 'en', disabledRoutes: [], favoritePairs: [] }),
+          { status: 200 },
+        );
+      }
       return new Response(null, { status: 401 });
-    }) as unknown as typeof fetch;
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
     const user = userEvent.setup();
 
     render(
@@ -395,12 +402,29 @@ describe('Auth API client & pages', () => {
       'Could not reach Google right now. Please try again shortly.',
     );
 
-    await user.type(screen.getByTestId('login-email'), 'u1@test.com');
-    await user.type(screen.getByTestId('login-password'), 'StrongPass123!');
-    await user.click(screen.getByTestId('login-submit'));
-    await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toBe('');
-    });
+    const expiredListener = vi.fn();
+    const unsub = onSessionExpired(expiredListener);
+    try {
+      await user.type(screen.getByTestId('login-email'), 'u1@test.com');
+      await user.type(screen.getByTestId('login-password'), 'StrongPass123!');
+      await user.click(screen.getByTestId('login-submit'));
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          expect.stringContaining('/v1/auth/login'),
+          expect.objectContaining({ method: 'POST' }),
+        );
+        expect(fetchMock).toHaveBeenCalledWith(
+          expect.stringContaining('/v1/users/me/preferences'),
+          expect.anything(),
+        );
+        expect(getAccessToken()).toBe('jwt-ok');
+        expect(expiredListener).not.toHaveBeenCalled();
+        expect(screen.getByRole('alert').textContent).toBe('');
+        expect(screen.getByTestId('login-submit')).not.toBeDisabled();
+      });
+    } finally {
+      unsub();
+    }
   });
 
   it('sets aria-invalid and aria-describedby on form login error', async () => {

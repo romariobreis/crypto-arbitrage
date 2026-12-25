@@ -204,6 +204,114 @@ describe('GoogleOAuthService (unit)', () => {
     expect(logged).not.toContain('ya29.truncated-secret');
   });
 
+  it('throws ServiceUnavailableException when GET /userinfo returns invalid JSON without retrying', async () => {
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(createTokenResponse())
+      .mockResolvedValueOnce(
+        new Response('not-valid-json', {
+          status: 200,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GoogleOAuthService({
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+      retryDelayMs: 0,
+    });
+
+    await expect(service.exchangeCodeForProfile('bad-userinfo-json')).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const logged = warnSpy.mock.calls.map((args) => String(args[0])).join('\n');
+    expect(logged).toContain('userinfo');
+    expect(logged).toContain('SyntaxError');
+  });
+
+  it('logs content-type=unknown when invalid JSON response omits content-type header', async () => {
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const responseWithoutContentType = {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => {
+        throw new SyntaxError('Unexpected token');
+      },
+    } as unknown as Response;
+    const fetchMock = vi.fn().mockResolvedValueOnce(responseWithoutContentType);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GoogleOAuthService({
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+    });
+
+    await expect(service.exchangeCodeForProfile('missing-ct')).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const logged = warnSpy.mock.calls.map((args) => String(args[0])).join('\n');
+    expect(logged).toContain('content-type=unknown');
+  });
+
+  it('logs UnknownError and suppresses message when response.json() throws a non-Error value', async () => {
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const responseThrowingString = {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => {
+        throw 'raw-boom-string';
+      },
+    } as unknown as Response;
+    const fetchMock = vi.fn().mockResolvedValueOnce(responseThrowingString);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GoogleOAuthService({
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+    });
+
+    await expect(service.exchangeCodeForProfile('non-error-json')).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const logged = warnSpy.mock.calls.map((args) => String(args[0])).join('\n');
+    expect(logged).toContain('UnknownError');
+    expect(logged).not.toContain('raw-boom-string');
+  });
+
+  it('never leaks unquoted token content from SyntaxError.message on invalid JSON POST /token', async () => {
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const mockResponse = {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => {
+        throw new SyntaxError("Unexpected token 'y', ya29.unquoted_secret_token is not valid JSON");
+      },
+    } as unknown as Response;
+    const fetchMock = vi.fn().mockResolvedValueOnce(mockResponse);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new GoogleOAuthService({
+      clientId: 'client-id',
+      clientSecret: 'client-secret',
+    });
+
+    await expect(service.exchangeCodeForProfile('unquoted-json')).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const logged = warnSpy.mock.calls.map((args) => String(args[0])).join('\n');
+    expect(logged).toContain('SyntaxError');
+    expect(logged).not.toContain('ya29.unquoted_secret_token');
+  });
+
   it.each(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH'])(
     'retries POST /token once on pre-connect cause code %s and succeeds',
     async (code) => {
@@ -259,7 +367,7 @@ describe('GoogleOAuthService (unit)', () => {
     expect(fetchAgg).toHaveBeenCalledTimes(3);
 
     let nested: unknown = { code: 'ENOTFOUND' };
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       nested = { cause: nested };
     }
     const fetchNested = vi
@@ -292,6 +400,12 @@ describe('GoogleOAuthService (unit)', () => {
   it.each([
     ['ECONNRESET', Object.assign(new TypeError('reset'), { cause: { code: 'ECONNRESET' } })],
     ['ETIMEDOUT', Object.assign(new TypeError('timed out'), { cause: { code: 'ETIMEDOUT' } })],
+    [
+      'UND_ERR_CONNECT_TIMEOUT',
+      Object.assign(new TypeError('connect timeout'), {
+        cause: { code: 'UND_ERR_CONNECT_TIMEOUT' },
+      }),
+    ],
     ['TimeoutError', new DOMException('timeout', 'TimeoutError')],
     ['AbortError', new DOMException('aborted', 'AbortError')],
     ['generic TypeError', new TypeError('fetch failed')],
