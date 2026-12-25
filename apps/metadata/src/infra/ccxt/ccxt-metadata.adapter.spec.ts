@@ -464,10 +464,23 @@ describe('CcxtMetadataAdapter', () => {
     expect(snapshots[0]?.estimated).toBe(true);
   });
 
-  it('continues with fetchCurrencies when loadMarkets rejects and evicts cached client', async () => {
+  it('continues with fetchCurrencies when loadMarkets rejects, skips fee calls, and evicts cached client', async () => {
     const warn = vi.fn();
     const logger: Logger = { ...NOOP_LOGGER, warn };
-    const fetchCurrencies = vi.fn(async () => BINANCE_FIXTURE);
+    const fetchCurrencies = vi.fn(async () => ({
+      USDT: {
+        code: 'USDT',
+        active: true,
+        networks: {
+          TRX: { id: 'TRX', network: 'TRX', active: true, deposit: true, withdraw: true },
+        },
+      },
+    }));
+    const fetchTradingFeesFirst = vi.fn(async () => ({
+      'BTC/USDT': { taker: 0.001, maker: 0.0005 },
+    }));
+    const fetchTradingFeeFirst = vi.fn(async () => ({ taker: 0.0009, maker: 0.0005 }));
+    const fetchDepositWithdrawFeesFirst = vi.fn(async () => ({}));
     const loadMarketsFirst = vi.fn(async () => {
       throw new Error('markets failed https://api.binance.com/api/v3/exchangeInfo?sig=xyz');
     });
@@ -475,12 +488,12 @@ describe('CcxtMetadataAdapter', () => {
     const clientFactory = vi
       .fn()
       .mockReturnValueOnce({
-        has: { fetchTradingFees: true },
+        has: { fetchTradingFees: true, fetchTradingFee: true, fetchDepositWithdrawFees: true },
         loadMarkets: loadMarketsFirst,
         fetchCurrencies,
-        fetchTradingFees: vi.fn(async () => ({
-          'BTC/USDT': { taker: 0.001, maker: 0.0005 },
-        })),
+        fetchTradingFees: fetchTradingFeesFirst,
+        fetchTradingFee: fetchTradingFeeFirst,
+        fetchDepositWithdrawFees: fetchDepositWithdrawFeesFirst,
       })
       .mockReturnValueOnce({
         has: { fetchTradingFees: true },
@@ -502,6 +515,9 @@ describe('CcxtMetadataAdapter', () => {
     const snapshots = await adapter.fetchExchangeMetadata('binance');
 
     expect(fetchCurrencies).toHaveBeenCalledTimes(1);
+    expect(fetchTradingFeesFirst).not.toHaveBeenCalled();
+    expect(fetchTradingFeeFirst).not.toHaveBeenCalled();
+    expect(fetchDepositWithdrawFeesFirst).not.toHaveBeenCalled();
     expect(snapshots).toHaveLength(1);
     expect(snapshots[0]?.coin).toBe('USDT');
     expect(warn).toHaveBeenCalledWith(
@@ -516,6 +532,7 @@ describe('CcxtMetadataAdapter', () => {
 
     expect(clientFactory).toHaveBeenCalledTimes(2);
     expect(loadMarketsSecond).toHaveBeenCalledTimes(1);
+    expect(fetchCurrencies).toHaveBeenCalledTimes(2);
   });
 
   it('falls back to fetchTradingFee on NotSupported and skips plural fetchTradingFees on later cycles', async () => {
@@ -674,6 +691,206 @@ describe('CcxtMetadataAdapter', () => {
     expect(fetchTradingFee).not.toHaveBeenCalled();
     expect(snapshots[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
     expect(snapshots[0]?.takerFeeEstimated).toBe(true);
+  });
+
+  it('does not call fallback fetchTradingFee when client.has.fetchTradingFee is missing or false', async () => {
+    const fetchTradingFee = vi.fn(async () => ({ taker: 0.0008 }));
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BITGET_API_KEY: 'k', BITGET_API_SECRET: 's', BITGET_PASSPHRASE: 'p' },
+      () => ({
+        has: { fetchTradingFees: true, fetchTradingFee: false },
+        fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+        fetchTradingFees: vi.fn(async () => {
+          throw new Error('plural failed');
+        }),
+        fetchTradingFee,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('bitget');
+    expect(fetchTradingFee).not.toHaveBeenCalled();
+    expect(snapshots[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
+    expect(snapshots[0]?.takerFeeEstimated).toBe(true);
+
+    const fetchTradingFeeMissing = vi.fn(async () => ({ taker: 0.0008 }));
+    const adapterMissingHas = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { OKX_API_KEY: 'k', OKX_API_SECRET: 's', OKX_PASSPHRASE: 'p' },
+      () => ({
+        has: { fetchTradingFees: true },
+        fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+        fetchTradingFees: vi.fn(async () => {
+          throw new Error('plural failed');
+        }),
+        fetchTradingFee: fetchTradingFeeMissing,
+      }),
+    );
+
+    const snapshots2 = await adapterMissingHas.fetchExchangeMetadata('okx');
+    expect(fetchTradingFeeMissing).not.toHaveBeenCalled();
+    expect(snapshots2[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
+    expect(snapshots2[0]?.takerFeeEstimated).toBe(true);
+  });
+
+  it('remembers NotSupported and skips plural fetchTradingFees on cycle 2 even when hasSingularFeeSupport is false', async () => {
+    const fetchTradingFees = vi.fn(async () => {
+      const err = new Error('not supported');
+      err.name = 'NotSupported';
+      throw err;
+    });
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's' },
+      () => ({
+        has: { fetchTradingFees: true, fetchTradingFee: false },
+        fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+        fetchTradingFees,
+      }),
+    );
+
+    const first = await adapter.fetchExchangeMetadata('bybit');
+    expect(fetchTradingFees).toHaveBeenCalledTimes(1);
+    expect(first[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
+    expect(first[0]?.takerFeeEstimated).toBe(true);
+
+    const second = await adapter.fetchExchangeMetadata('bybit');
+    expect(fetchTradingFees).toHaveBeenCalledTimes(1);
+    expect(second[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
+    expect(second[0]?.takerFeeEstimated).toBe(true);
+  });
+
+  it('logs warning and falls back to default/static when fallback fetchTradingFee resolves with no valid taker fee', async () => {
+    const warn = vi.fn();
+    const logger: Logger = { ...NOOP_LOGGER, warn };
+    const fetchTradingFee = vi.fn(async () => ({ maker: 0.0005 }));
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      logger,
+      { BITGET_API_KEY: 'k', BITGET_API_SECRET: 's', BITGET_PASSPHRASE: 'p' },
+      () => ({
+        has: { fetchTradingFees: true, fetchTradingFee: true },
+        fees: { trading: { taker: 0.0015 } },
+        fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+        fetchTradingFees: vi.fn(async () => {
+          throw new Error('plural failed');
+        }),
+        fetchTradingFee,
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('bitget');
+
+    expect(fetchTradingFee).toHaveBeenCalledTimes(2);
+    expect(snapshots[0]?.takerFeeRate).toBe(0.0015);
+    expect(snapshots[0]?.takerFeeEstimated).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      'fetchTradingFee fallback returned no valid taker fee; falling back',
+      { exchange: 'bitget' },
+    );
+  });
+
+  it('falls back to static client.fees.trading.taker when fallback fetchTradingFee rejects', async () => {
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { BITGET_API_KEY: 'k', BITGET_API_SECRET: 's', BITGET_PASSPHRASE: 'p' },
+      () => ({
+        has: { fetchTradingFees: true, fetchTradingFee: true },
+        fees: { trading: { taker: 0.0013 } },
+        fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+        fetchTradingFees: vi.fn(async () => {
+          throw new Error('plural failed');
+        }),
+        fetchTradingFee: vi.fn(async () => {
+          throw new Error('singular failed');
+        }),
+      }),
+    );
+
+    const snapshots = await adapter.fetchExchangeMetadata('bitget');
+
+    expect(snapshots[0]?.takerFeeRate).toBe(0.0013);
+    expect(snapshots[0]?.takerFeeEstimated).toBe(true);
+  });
+
+  it('times out fallback fetchTradingFee after 8s and clears timer cleanly', async () => {
+    vi.useFakeTimers();
+    const warn = vi.fn();
+    const logger: Logger = { ...NOOP_LOGGER, warn };
+    try {
+      const adapter = new CcxtMetadataAdapter(
+        new NetworkNormalizerService(),
+        FIXED_CLOCK,
+        logger,
+        { BITGET_API_KEY: 'k', BITGET_API_SECRET: 's', BITGET_PASSPHRASE: 'p' },
+        () => ({
+          has: { fetchTradingFees: true, fetchTradingFee: true },
+          fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+          fetchTradingFees: vi.fn(async () => {
+            throw new Error('plural failed');
+          }),
+          fetchTradingFee: vi.fn(() => new Promise<never>(() => {})),
+        }),
+      );
+
+      const promise = adapter.fetchExchangeMetadata('bitget');
+      await vi.advanceTimersByTimeAsync(8_000);
+      const snapshots = await promise;
+
+      expect(snapshots[0]?.takerFeeRate).toBe(DEFAULT_TAKER_RATE);
+      expect(snapshots[0]?.takerFeeEstimated).toBe(true);
+      expect(warn).toHaveBeenCalledWith(
+        'fetchTradingFee fallback failed; using default taker rate',
+        expect.objectContaining({
+          exchange: 'bitget',
+          reason: 'fetchTradingFee fallback timed out after 8000ms',
+        }),
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('skips BTC/USD in fetchSingleTradingFee when signal aborts mid-loop', async () => {
+    const controller = new AbortController();
+    const fetchTradingFee = vi.fn(async (symbol: string) => {
+      if (symbol === 'BTC/USDT') {
+        controller.abort();
+        throw new Error('symbol not found');
+      }
+      return { taker: 0.0007 };
+    });
+
+    const adapter = new CcxtMetadataAdapter(
+      new NetworkNormalizerService(),
+      FIXED_CLOCK,
+      NOOP_LOGGER,
+      { OKX_API_KEY: 'k', OKX_API_SECRET: 's', OKX_PASSPHRASE: 'p' },
+      () => ({
+        has: { fetchTradingFees: false, fetchTradingFee: true },
+        fetchCurrencies: vi.fn(async () => BINANCE_FIXTURE),
+        fetchTradingFee,
+      }),
+    );
+
+    await expect(adapter.fetchExchangeMetadata('okx', controller.signal)).rejects.toThrow(
+      'Aborted after fetchCurrencies for okx',
+    );
+    expect(fetchTradingFee).toHaveBeenCalledTimes(1);
+    expect(fetchTradingFee).toHaveBeenCalledWith('BTC/USDT');
+    expect(fetchTradingFee).not.toHaveBeenCalledWith('BTC/USD');
   });
 
   it('throws cleanly when AbortSignal is already aborted', async () => {

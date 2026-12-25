@@ -370,7 +370,7 @@ describe('Auth API client & pages', () => {
       }
       if (urlStr.includes('/v1/users/me/preferences')) {
         return new Response(
-          JSON.stringify({ theme: 'dark', locale: 'pt-BR', disabledRoutes: [], favoritePairs: [] }),
+          JSON.stringify({ theme: 'dark', locale: 'en', disabledRoutes: [], favoritePairs: [] }),
           { status: 200 },
         );
       }
@@ -402,16 +402,28 @@ describe('Auth API client & pages', () => {
       'Could not reach Google right now. Please try again shortly.',
     );
 
-    await user.type(screen.getByTestId('login-email'), 'u1@test.com');
-    await user.type(screen.getByTestId('login-password'), 'StrongPass123!');
-    await user.click(screen.getByTestId('login-submit'));
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        expect.stringContaining('/v1/auth/login'),
-        expect.objectContaining({ method: 'POST' }),
-      );
-      expect(screen.getByRole('alert').textContent).toBe('');
-    });
+    const expiredListener = vi.fn();
+    const unsub = onSessionExpired(expiredListener);
+    try {
+      await user.type(screen.getByTestId('login-email'), 'u1@test.com');
+      await user.type(screen.getByTestId('login-password'), 'StrongPass123!');
+      await user.click(screen.getByTestId('login-submit'));
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          expect.stringContaining('/v1/auth/login'),
+          expect.objectContaining({ method: 'POST' }),
+        );
+        expect(fetchMock).toHaveBeenCalledWith(
+          expect.stringContaining('/v1/users/me/preferences'),
+          expect.anything(),
+        );
+        expect(getAccessToken()).toBe('jwt-ok');
+        expect(expiredListener).not.toHaveBeenCalled();
+        expect(screen.getByRole('alert').textContent).toBe('');
+      });
+    } finally {
+      unsub();
+    }
   });
 
   it('sets aria-invalid and aria-describedby on form login error', async () => {

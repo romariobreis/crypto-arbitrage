@@ -287,12 +287,15 @@ describe('GoogleOAuthService (unit)', () => {
 
   it('never leaks unquoted token content from SyntaxError.message on invalid JSON POST /token', async () => {
     const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
-    const fetchMock = vi.fn().mockResolvedValueOnce(
-      new Response('{access_token: ya29.unquoted_secret_token}', {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
+    const mockResponse = {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => {
+        throw new SyntaxError("Unexpected token 'y', ya29.unquoted_secret_token is not valid JSON");
+      },
+    } as unknown as Response;
+    const fetchMock = vi.fn().mockResolvedValueOnce(mockResponse);
     vi.stubGlobal('fetch', fetchMock);
 
     const service = new GoogleOAuthService({

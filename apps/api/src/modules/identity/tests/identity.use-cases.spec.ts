@@ -203,6 +203,16 @@ describe('Identity Use Cases (unit)', () => {
         name: 'Other User',
         password: 'password123',
       });
+      const preRevokedAt = new Date('2025-01-01T00:00:00.000Z');
+      const preRevokedRaw = tokenService.generateOpaqueToken();
+      const preRevokedHash = tokenService.hashOpaqueToken(preRevokedRaw);
+      const preRevokedToken = await refreshRepo.create({
+        userId: registered.user.id,
+        tokenHash: preRevokedHash,
+        familyId: 'fam-pre-revoked',
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      await refreshRepo.revokeById(preRevokedToken.id, preRevokedAt);
 
       const googleSession = await loginWithGoogle.execute({
         googleId: 'google-sub-revoke',
@@ -217,6 +227,7 @@ describe('Identity Use Cases (unit)', () => {
       const preLinkToken2 = await refreshRepo.findByTokenHash(
         tokenService.hashOpaqueToken(secondPasswordLogin.refreshToken),
       );
+      const storedPreRevokedToken = await refreshRepo.findByTokenHash(preRevokedHash);
       const otherToken = await refreshRepo.findByTokenHash(
         tokenService.hashOpaqueToken(otherUser.refreshToken),
       );
@@ -227,6 +238,7 @@ describe('Identity Use Cases (unit)', () => {
       expect(preLinkToken1?.familyId).not.toBe(preLinkToken2?.familyId);
       expect(preLinkToken1?.revokedAt).not.toBeNull();
       expect(preLinkToken2?.revokedAt).not.toBeNull();
+      expect(storedPreRevokedToken?.revokedAt).toEqual(preRevokedAt);
       expect(otherToken?.revokedAt).toBeNull();
       expect(newGoogleToken?.revokedAt).toBeNull();
 

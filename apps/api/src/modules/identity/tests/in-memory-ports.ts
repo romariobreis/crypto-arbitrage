@@ -86,7 +86,7 @@ export class InMemoryUserRepository implements UserRepositoryPort {
       ...user,
       googleId,
       passwordHash: null,
-      avatarUrl: avatarUrl ?? user.avatarUrl,
+      avatarUrl: avatarUrl || user.avatarUrl,
       updatedAt: now,
     };
     this.users.set(userId, updated);

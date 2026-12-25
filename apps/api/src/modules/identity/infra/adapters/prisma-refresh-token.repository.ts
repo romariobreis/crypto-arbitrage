@@ -62,6 +62,9 @@ export class PrismaRefreshTokenRepository implements RefreshTokenRepositoryPort 
     revokedAt: Date,
   ): Promise<RefreshTokenEntity | null> {
     return this.prisma.$transaction(async (tx) => {
+      // Lock the user row first in shared mode to serialize with linkGoogleAccount (FOR UPDATE) without AB-BA deadlock.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${newToken.userId} FOR SHARE`;
+
       const updated = await tx.refreshToken.updateMany({
         where: { id: oldTokenId, revokedAt: null },
         data: { revokedAt },

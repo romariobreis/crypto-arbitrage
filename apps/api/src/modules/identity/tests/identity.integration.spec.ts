@@ -36,16 +36,22 @@ function extractCookie(
   return null;
 }
 
-function expectOAuthStateCleared(res: {
-  headers: { 'set-cookie'?: string | string[] | undefined };
-}): void {
+function expectOAuthStateCleared(
+  res: {
+    headers: { 'set-cookie'?: string | string[] | undefined };
+  },
+  { expectNoRefreshToken = true }: { expectNoRefreshToken?: boolean } = {},
+): void {
   const cleared = extractCookie(res.headers['set-cookie'], 'oauth_state');
   expect(cleared).not.toBeNull();
   expect(cleared?.value).toBe('');
-  expect(cleared?.raw).toContain('Path=/v1/auth/google');
+  expect(cleared?.raw).toMatch(/Path=\/v1\/auth\/google(?:;|$)/);
   expect(cleared?.raw).toContain('HttpOnly');
   expect(cleared?.raw).toContain('SameSite=Lax');
-  expect(extractCookie(res.headers['set-cookie'], 'refreshToken')).toBeNull();
+  expect(cleared?.raw).toMatch(/Max-Age=0(?:;|$)|Expires=Thu, 01 Jan 1970 00:00:00 GMT/i);
+  if (expectNoRefreshToken) {
+    expect(extractCookie(res.headers['set-cookie'], 'refreshToken')).toBeNull();
+  }
 }
 
 describe('Identity HTTP + Prisma Integration', () => {
@@ -565,6 +571,21 @@ describe('Identity HTTP + Prisma Integration', () => {
     expect(errorLogSpy).toHaveBeenCalled();
     expect(String(errorLogSpy.mock.calls[0]?.[0])).not.toContain(secretCode);
 
+    // Empty ?error= with valid code and state is ignored and completes OAuth flow
+    const emptyErrorWithCode = await app.inject({
+      method: 'GET',
+      url: `/v1/auth/google/callback?error=&code=valid-code&state=${stateCookie!.value}`,
+      cookies: { oauth_state: stateCookie!.value },
+    });
+    expect(emptyErrorWithCode.statusCode).toBe(302);
+    expect(emptyErrorWithCode.headers['location']).toBe('http://localhost:5173/auth/callback');
+    expectOAuthStateCleared(emptyErrorWithCode, { expectNoRefreshToken: false });
+    const emptyErrorRefresh = extractCookie(
+      emptyErrorWithCode.headers['set-cookie'],
+      'refreshToken',
+    );
+    expect(emptyErrorRefresh?.value).toBeTruthy();
+
     // Valid callback -> 302 to frontend with refreshToken cookie
     const callbackRes = await app.inject({
       method: 'GET',
@@ -616,15 +637,18 @@ describe('Identity HTTP + Prisma Integration', () => {
     expect(loginA.statusCode).toBe(200);
     expect(loginB.statusCode).toBe(200);
 
+    const regCookie = extractCookie(regRes.headers['set-cookie'], 'refreshToken');
     const cookieA = extractCookie(loginA.headers['set-cookie'], 'refreshToken');
     const cookieB = extractCookie(loginB.headers['set-cookie'], 'refreshToken');
+    expect(regCookie?.value).toBeTruthy();
     expect(cookieA?.value).toBeTruthy();
     expect(cookieB?.value).toBeTruthy();
     expect(cookieA!.value).not.toBe(cookieB!.value);
 
     const preLinkTokens = await prisma.refreshToken.findMany({ where: { userId } });
     const preLinkIds = new Set(preLinkTokens.map((t) => t.id));
-    expect(preLinkTokens.length).toBeGreaterThanOrEqual(2);
+    expect(preLinkTokens).toHaveLength(3);
+    expect(new Set(preLinkTokens.map((t) => t.familyId)).size).toBe(3);
 
     const startRes = await app.inject({
       method: 'GET',
@@ -634,12 +658,14 @@ describe('Identity HTTP + Prisma Integration', () => {
     const stateCookie = extractCookie(startRes.headers['set-cookie'], 'oauth_state');
     expect(stateCookie?.value).toBeTruthy();
 
+    const expectedGoogleId = `google-link-${runId}`;
+    const expectedAvatarUrl = 'https://example.com/linked.png';
     vi.spyOn(app.get(GoogleOAuthService), 'exchangeCodeForProfile').mockResolvedValueOnce({
-      googleId: `google-link-${runId}`,
+      googleId: expectedGoogleId,
       email,
       emailVerified: true,
       name: 'Linked User',
-      avatarUrl: 'https://example.com/linked.png',
+      avatarUrl: expectedAvatarUrl,
     });
 
     const callbackRes = await app.inject({
@@ -649,9 +675,28 @@ describe('Identity HTTP + Prisma Integration', () => {
     });
     expect(callbackRes.statusCode).toBe(302);
     expect(callbackRes.headers['location']).toBe('http://localhost:5173/auth/callback');
+    expectOAuthStateCleared(callbackRes, { expectNoRefreshToken: false });
     const cookieGoogle = extractCookie(callbackRes.headers['set-cookie'], 'refreshToken');
     expect(cookieGoogle?.value).toBeTruthy();
 
+    const linkedUser = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    expect(linkedUser.passwordHash).toBeNull();
+    expect(linkedUser.googleId).toBe(expectedGoogleId);
+    expect(linkedUser.avatarUrl).toBe(expectedAvatarUrl);
+
+    const allTokens = await prisma.refreshToken.findMany({ where: { userId } });
+    const revokedPreLink = allTokens.filter((t) => preLinkIds.has(t.id));
+    const postLinkTokens = allTokens.filter((t) => !preLinkIds.has(t.id));
+    expect(revokedPreLink).toHaveLength(3);
+    expect(revokedPreLink.every((t) => t.revokedAt !== null)).toBe(true);
+    expect(postLinkTokens).toHaveLength(1);
+    expect(postLinkTokens[0]?.revokedAt).toBeNull();
+
+    const refreshReg = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/refresh',
+      cookies: { refreshToken: regCookie!.value },
+    });
     const refreshA = await app.inject({
       method: 'POST',
       url: '/v1/auth/refresh',
@@ -662,16 +707,9 @@ describe('Identity HTTP + Prisma Integration', () => {
       url: '/v1/auth/refresh',
       cookies: { refreshToken: cookieB!.value },
     });
+    expect(refreshReg.statusCode).toBe(401);
     expect(refreshA.statusCode).toBe(401);
     expect(refreshB.statusCode).toBe(401);
-
-    const allTokens = await prisma.refreshToken.findMany({ where: { userId } });
-    const revokedPreLink = allTokens.filter((t) => preLinkIds.has(t.id));
-    const postLinkTokens = allTokens.filter((t) => !preLinkIds.has(t.id));
-    expect(revokedPreLink).toHaveLength(preLinkTokens.length);
-    expect(revokedPreLink.every((t) => t.revokedAt !== null)).toBe(true);
-    expect(postLinkTokens).toHaveLength(1);
-    expect(postLinkTokens[0]?.revokedAt).toBeNull();
 
     const oldPasswordLogin = await app.inject({
       method: 'POST',

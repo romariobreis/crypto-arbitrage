@@ -103,6 +103,7 @@ export const CCXT_EXCHANGE_MAP: Record<ExchangeId, string> = {
 
 const COIN_CODE_REGEX = /^[A-Z0-9]+$/;
 const DEPOSIT_WITHDRAW_FEES_TIMEOUT_MS = 8_000;
+const TRADING_FEE_FALLBACK_TIMEOUT_MS = 8_000;
 
 export function sanitizeErrorMessage(
   err: unknown,
@@ -310,11 +311,15 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     const hasCredentials = Boolean(credentials.apiKey && credentials.secret);
     const client = this.getOrCreateClient(exchange, credentials);
 
+    let loadMarketsFailed = false;
     if (typeof client.loadMarkets === 'function') {
       try {
         await client.loadMarkets();
       } catch (error: unknown) {
-        this.clientCache.delete(exchange);
+        loadMarketsFailed = true;
+        if (this.clientCache.get(exchange) === client) {
+          this.clientCache.delete(exchange);
+        }
         this.logger.warn('loadMarkets failed; continuing with fetchCurrencies', {
           exchange,
           reason: sanitizeErrorMessage(error, secretValues),
@@ -327,6 +332,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     }
 
     const supportsPlural =
+      !loadMarketsFailed &&
       hasCredentials &&
       !this.unsupportedPluralFees.has(exchange) &&
       (client.has
@@ -334,6 +340,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
         : typeof client.fetchTradingFees === 'function') &&
       typeof client.fetchTradingFees === 'function';
     const hasSingularFeeSupport =
+      !loadMarketsFailed &&
       hasCredentials &&
       Boolean(client.has?.fetchTradingFee) &&
       typeof client.fetchTradingFee === 'function';
@@ -345,7 +352,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
       supportsPlural && client.fetchTradingFees
         ? client.fetchTradingFees()
         : supportsSingular
-          ? this.fetchSingleTradingFee(client)
+          ? this.fetchSingleTradingFee(client, signal)
           : Promise.resolve(undefined);
 
     const [currenciesResult, feesResult] = await Promise.allSettled([
@@ -364,6 +371,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
 
     let dwFeesByCoin: Record<string, CcxtDepositWithdrawFeeEntry> | undefined;
     if (
+      !loadMarketsFailed &&
       hasCredentials &&
       client.has?.fetchDepositWithdrawFees === true &&
       typeof client.fetchDepositWithdrawFees === 'function' &&
@@ -428,8 +436,22 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
               reason: sanitizeErrorMessage(feesResult.reason, secretValues),
             },
           );
+          let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
           try {
-            const fee = await this.fetchSingleTradingFee(client);
+            const fee = await Promise.race([
+              this.fetchSingleTradingFee(client, signal),
+              new Promise<never>((_, reject) => {
+                fallbackTimer = setTimeout(
+                  () =>
+                    reject(
+                      new Error(
+                        `fetchTradingFee fallback timed out after ${TRADING_FEE_FALLBACK_TIMEOUT_MS}ms`,
+                      ),
+                    ),
+                  TRADING_FEE_FALLBACK_TIMEOUT_MS,
+                );
+              }),
+            ]);
             if (isValidFee(fee?.taker)) {
               takerFeeRate = fee.taker;
               takerFeeEstimated = false;
@@ -444,6 +466,10 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
               exchange,
               reason: sanitizeErrorMessage(fallbackError, secretValues),
             });
+          } finally {
+            if (fallbackTimer !== undefined) {
+              clearTimeout(fallbackTimer);
+            }
           }
         } else {
           this.logger.warn('fetchTradingFees failed; using default taker rate', {
@@ -505,6 +531,7 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
 
   private async fetchSingleTradingFee(
     client: CcxtExchangeClient,
+    signal?: AbortSignal,
   ): Promise<CcxtTradingFeeEntry | undefined> {
     const fetchTradingFee = client.fetchTradingFee;
     if (!fetchTradingFee) {
@@ -512,6 +539,9 @@ export class CcxtMetadataAdapter implements ExchangeMetadataSourcePort {
     }
     let lastError: unknown;
     for (const symbol of ['BTC/USDT', 'BTC/USD'] as const) {
+      if (signal?.aborted) {
+        return undefined;
+      }
       try {
         const fee = await fetchTradingFee.call(client, symbol);
         if (typeof fee?.taker === 'number' && Number.isFinite(fee.taker) && fee.taker >= 0) {

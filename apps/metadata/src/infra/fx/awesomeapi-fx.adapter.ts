@@ -35,6 +35,8 @@ const FX_MAX_CONSECUTIVE_DEVIATION_REJECTIONS = 3;
 const DEFAULT_AWESOME_API_429_COOLDOWN_MS = 5 * 60_000;
 const MIN_AWESOME_API_429_COOLDOWN_MS = 60_000;
 const MAX_AWESOME_API_429_COOLDOWN_MS = 15 * 60_000;
+const HTTP_DATE_REGEX =
+  /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
 
 function parseRetryAfterCooldownMs(headerValue: string | null | undefined, nowMs: number): number {
   const trimmed = headerValue?.trim();
@@ -44,11 +46,16 @@ function parseRetryAfterCooldownMs(headerValue: string | null | undefined, nowMs
   let delayMs: number | null = null;
   if (/^\d+(\.\d+)?$/.test(trimmed)) {
     delayMs = Number(trimmed) * 1000;
-  } else {
+    if (delayMs === Number.POSITIVE_INFINITY) {
+      return MAX_AWESOME_API_429_COOLDOWN_MS;
+    }
+  } else if (trimmed.length <= 64 && HTTP_DATE_REGEX.test(trimmed)) {
     const dateMs = Date.parse(trimmed);
     if (Number.isFinite(dateMs)) {
       delayMs = dateMs - nowMs;
     }
+  } else {
+    return DEFAULT_AWESOME_API_429_COOLDOWN_MS;
   }
   if (delayMs === null || !Number.isFinite(delayMs)) {
     return DEFAULT_AWESOME_API_429_COOLDOWN_MS;
@@ -165,9 +172,11 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
         responseNowMs,
       );
       this.awesomeApiCooldownUntilMs = responseNowMs + cooldownMs;
+      void response.body?.cancel?.().catch(() => {});
       throw new Error('AwesomeAPI HTTP 429');
     }
     if (!response.ok) {
+      void response.body?.cancel?.().catch(() => {});
       throw new Error(`AwesomeAPI HTTP ${response.status}`);
     }
     this.awesomeApiCooldownUntilMs = 0;
@@ -183,6 +192,7 @@ export class AwesomeApiFxAdapter implements FxRateSourcePort {
       redirect: 'error',
     });
     if (!response.ok) {
+      void response.body?.cancel?.().catch(() => {});
       throw new Error(`Binance ticker HTTP ${response.status}`);
     }
     const json: unknown = await response.json();

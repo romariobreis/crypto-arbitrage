@@ -61,14 +61,17 @@ async function withFrontendEnv(
 async function invokeInvalidStateCallback(controller: AuthController): Promise<{
   status: ReturnType<typeof vi.fn>;
   redirect: ReturnType<typeof vi.fn>;
+  clearCookie: ReturnType<typeof vi.fn>;
 }> {
   const redirect = vi.fn();
   const status = vi.fn().mockReturnValue({ redirect });
+  const clearCookie = vi.fn();
   const request = { cookies: {} } as unknown as FastifyRequest;
-  const reply = { status } as unknown as FastifyReply;
+  const reply = { status, clearCookie } as unknown as FastifyReply;
 
   await controller.googleCallback(undefined, undefined, undefined, request, reply);
-  return { status, redirect };
+  expect(clearCookie).not.toHaveBeenCalled();
+  return { status, redirect, clearCookie };
 }
 
 describe('AuthController.getFrontendUrl (unit)', () => {
@@ -145,5 +148,61 @@ describe('AuthController.getFrontendUrl (unit)', () => {
         'http://localhost:5173/login?oauth_error=invalid_state',
       );
     });
+  });
+
+  it('prefers FRONTEND_URL over CORS_ORIGINS when both are set', async () => {
+    const controller = createController();
+    await withFrontendEnv(
+      {
+        FRONTEND_URL: 'https://primary.example.com',
+        CORS_ORIGINS: 'https://cors.example.com',
+      },
+      async () => {
+        const { status, redirect } = await invokeInvalidStateCallback(controller);
+        expect(status).toHaveBeenCalledWith(HttpStatus.FOUND);
+        expect(redirect).toHaveBeenCalledWith(
+          'https://primary.example.com/login?oauth_error=invalid_state',
+        );
+      },
+    );
+  });
+
+  it('falls back to CORS_ORIGINS when FRONTEND_URL is whitespace-only', async () => {
+    const controller = createController();
+    await withFrontendEnv(
+      { FRONTEND_URL: '   ', CORS_ORIGINS: 'https://cors.example.com/' },
+      async () => {
+        const { status, redirect } = await invokeInvalidStateCallback(controller);
+        expect(status).toHaveBeenCalledWith(HttpStatus.FOUND);
+        expect(redirect).toHaveBeenCalledWith(
+          'https://cors.example.com/login?oauth_error=invalid_state',
+        );
+      },
+    );
+  });
+
+  it('falls back to http://localhost:5173 when FRONTEND_URL is whitespace-only and CORS_ORIGINS is unset', async () => {
+    const controller = createController();
+    await withFrontendEnv({ FRONTEND_URL: '   ', CORS_ORIGINS: undefined }, async () => {
+      const { status, redirect } = await invokeInvalidStateCallback(controller);
+      expect(status).toHaveBeenCalledWith(HttpStatus.FOUND);
+      expect(redirect).toHaveBeenCalledWith(
+        'http://localhost:5173/login?oauth_error=invalid_state',
+      );
+    });
+  });
+
+  it('trims padded FRONTEND_URL and strips trailing slash', async () => {
+    const controller = createController();
+    await withFrontendEnv(
+      { FRONTEND_URL: '  https://arb.example.com/  ', CORS_ORIGINS: undefined },
+      async () => {
+        const { status, redirect } = await invokeInvalidStateCallback(controller);
+        expect(status).toHaveBeenCalledWith(HttpStatus.FOUND);
+        expect(redirect).toHaveBeenCalledWith(
+          'https://arb.example.com/login?oauth_error=invalid_state',
+        );
+      },
+    );
   });
 });

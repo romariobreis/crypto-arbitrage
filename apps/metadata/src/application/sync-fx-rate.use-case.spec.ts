@@ -444,4 +444,124 @@ describe('AwesomeApiFxAdapter & SyncFxRateUseCase', () => {
     expect((await adapter.fetchUsdtBrl()).source).toBe('awesomeapi');
     expect(awesomeCalls).toBe(3);
   });
+
+  it.each([
+    ['', 5 * 60_000],
+    ['   ', 5 * 60_000],
+    ['invalid', 5 * 60_000],
+    ['-10', 5 * 60_000],
+    ['abc 1', 5 * 60_000],
+    ['0', 60_000],
+    ['90.6', 90_600],
+    ['9'.repeat(309), 15 * 60_000],
+  ])(
+    'handles edge-case Retry-After=%j with %dms cooldown',
+    async (retryAfter, expectedCooldownMs) => {
+      let nowMs = 1_700_000_000_000;
+      const clock = { nowMs: () => nowMs, nowIso: () => new Date(nowMs).toISOString() };
+      let awesomeCalls = 0;
+      const fetchMock = vi.fn(async (url: string | URL | Request) => {
+        if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+          return makeResponse(false, 503, {});
+        }
+        awesomeCalls += 1;
+        if (awesomeCalls === 1) {
+          return makeResponse(false, 429, {}, { 'Retry-After': retryAfter });
+        }
+        return makeResponse(true, 200, { USDBRL: { bid: '5.80' } });
+      });
+
+      const adapter = new AwesomeApiFxAdapter(
+        clock,
+        NOOP_LOGGER,
+        fetchMock as unknown as HttpFetchFn,
+      );
+
+      await expect(adapter.fetchUsdtBrl()).rejects.toThrow('AwesomeAPI HTTP 429');
+      expect(awesomeCalls).toBe(1);
+
+      nowMs += expectedCooldownMs - 1;
+      await expect(adapter.fetchUsdtBrl()).rejects.toThrow(
+        'AwesomeAPI rate-limited cooldown active (1s remaining)',
+      );
+      expect(awesomeCalls).toBe(1);
+
+      nowMs += 1;
+      const quote = await adapter.fetchUsdtBrl();
+      expect(awesomeCalls).toBe(2);
+      expect(quote.rate).toBe(5.8);
+    },
+  );
+
+  it('defaults to 5m cooldown when 429 response has headers: undefined', async () => {
+    let nowMs = 1_700_000_000_000;
+    const clock = { nowMs: () => nowMs, nowIso: () => new Date(nowMs).toISOString() };
+    let awesomeCalls = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+        return makeResponse(false, 503, {});
+      }
+      awesomeCalls += 1;
+      if (awesomeCalls === 1) {
+        return {
+          ok: false,
+          status: 429,
+          headers: undefined,
+          json: async () => ({}),
+        } as unknown as Response;
+      }
+      return makeResponse(true, 200, { USDBRL: { bid: '5.80' } });
+    });
+
+    const adapter = new AwesomeApiFxAdapter(
+      clock,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow('AwesomeAPI HTTP 429');
+    expect(awesomeCalls).toBe(1);
+
+    nowMs += 5 * 60_000 - 1_000;
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow(
+      'AwesomeAPI rate-limited cooldown active (1s remaining)',
+    );
+    expect(awesomeCalls).toBe(1);
+
+    nowMs += 1_000;
+    const quote = await adapter.fetchUsdtBrl();
+    expect(awesomeCalls).toBe(2);
+    expect(quote.rate).toBe(5.8);
+  });
+
+  it('returns Binance 200 rate while AwesomeAPI cooldown is active', async () => {
+    const nowMs = 1_700_000_000_000;
+    const clock = { nowMs: () => nowMs, nowIso: () => new Date(nowMs).toISOString() };
+    let binanceOk = false;
+    let awesomeCalls = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url) === BINANCE_USDT_BRL_TICKER_URL) {
+        return binanceOk
+          ? makeResponse(true, 200, { symbol: 'USDTBRL', price: '5.85' })
+          : makeResponse(false, 503, {});
+      }
+      awesomeCalls += 1;
+      return makeResponse(false, 429, {}, { 'Retry-After': '300' });
+    });
+
+    const adapter = new AwesomeApiFxAdapter(
+      clock,
+      NOOP_LOGGER,
+      fetchMock as unknown as HttpFetchFn,
+    );
+
+    await expect(adapter.fetchUsdtBrl()).rejects.toThrow('AwesomeAPI HTTP 429');
+    expect(awesomeCalls).toBe(1);
+
+    binanceOk = true;
+    const quote = await adapter.fetchUsdtBrl();
+    expect(quote.source).toBe('binance');
+    expect(quote.rate).toBe(5.85);
+    expect(awesomeCalls).toBe(1);
+  });
 });
